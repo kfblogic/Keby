@@ -512,16 +512,17 @@ component VolumeControl inherits Rectangle {
     callback toggle-mute();
     callback changed(float);
 
-    height: 28px;
-    min-width: 90px;
-    max-width: 150px;
+    property <float> drag-level: 0;
+    property <float> shown: vol-area.pressed ? root.drag-level : clamp(root.level, 0, 1);
+
+    height: 26px;
 
     HorizontalLayout {
-        spacing: 6px;
+        spacing: 4px;
         Rectangle {
-            width: 28px;
-            height: 28px;
-            border-radius: 14px;
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
             background: mute-area.has-hover ? root.ink.with-alpha(0.12) : transparent;
             accessible-role: button;
             accessible-label: root.l-mute;
@@ -530,18 +531,18 @@ component VolumeControl inherits Rectangle {
             Path {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: 17px;
-                height: 17px;
+                width: 16px;
+                height: 16px;
                 viewbox-width: 24;
                 viewbox-height: 24;
                 commands: "M11 5L6 9H3v6h3l5 4z";
                 fill: root.ink;
             }
-            if root.muted || root.level == 0: Path {
+            if (root.muted && !vol-area.pressed) || root.shown == 0: Path {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: 17px;
-                height: 17px;
+                width: 16px;
+                height: 16px;
                 viewbox-width: 24;
                 viewbox-height: 24;
                 commands: "M16 9l5 6M21 9l-5 6";
@@ -549,14 +550,14 @@ component VolumeControl inherits Rectangle {
                 stroke-width: 2px;
                 stroke-line-cap: round;
             }
-            if !root.muted && root.level > 0: Path {
+            if !(root.muted && !vol-area.pressed) && root.shown > 0: Path {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: 17px;
-                height: 17px;
+                width: 16px;
+                height: 16px;
                 viewbox-width: 24;
                 viewbox-height: 24;
-                commands: root.level > 0.5
+                commands: root.shown > 0.5
                     ? "M15.5 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"
                     : "M15.5 9.5a3.5 3.5 0 0 1 0 5";
                 stroke: root.ink;
@@ -569,26 +570,30 @@ component VolumeControl inherits Rectangle {
         }
         Rectangle {
             horizontal-stretch: 1;
-            height: 28px;
+            min-width: 28px;
+            height: 26px;
             accessible-role: slider;
             accessible-label: root.l-volume;
-            accessible-value: Math.round(clamp(root.level, 0, 1) * 100) + "%";
+            accessible-value: Math.round(root.shown * 100) + "%";
 
             Rectangle {
+                x: 0px;
                 y: (parent.height - self.height) / 2;
+                width: parent.width;
                 height: 4px;
                 border-radius: 2px;
                 background: root.ink.with-alpha(0.18);
                 Rectangle {
                     x: 0px;
                     y: 0px;
-                    width: parent.width * clamp(root.level, 0, 1);
+                    width: parent.width * root.shown;
+                    height: parent.height;
                     border-radius: 2px;
                     background: root.light;
                 }
             }
             Rectangle {
-                x: (parent.width - self.width) * clamp(root.level, 0, 1);
+                x: max(0px, (parent.width - self.width) * root.shown);
                 y: (parent.height - self.height) / 2;
                 width: 12px;
                 height: 12px;
@@ -598,12 +603,14 @@ component VolumeControl inherits Rectangle {
             vol-area := TouchArea {
                 pointer-event(e) => {
                     if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
-                        root.changed(max(0, min(1, (self.mouse-x - 6px) / max(1px, self.width - 12px))));
+                        root.drag-level = max(0, min(1, (self.mouse-x - 6px) / max(1px, self.width - 12px)));
+                        root.changed(root.drag-level);
                     }
                 }
                 moved => {
                     if (self.pressed) {
-                        root.changed(max(0, min(1, (self.mouse-x - 6px) / max(1px, self.width - 12px))));
+                        root.drag-level = max(0, min(1, (self.mouse-x - 6px) / max(1px, self.width - 12px)));
+                        root.changed(root.drag-level);
                     }
                 }
             }
@@ -795,13 +802,15 @@ export component MusicPanel inherits Rectangle {
                             clicked => { root.control("next"); }
                         }
                     }
-                    Rectangle { horizontal-stretch: 1; }
                     if root.m.has-volume: Rectangle {
-                        width: min(145px, max(90px, root.player-w * 0.34));
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        max-width: 180px;
                         height: root.pp;
                         VolumeControl {
+                            x: 6px;
                             y: (parent.height - self.height) / 2;
-                            width: parent.width;
+                            width: max(0px, parent.width - 6px);
                             level: root.m.volume;
                             muted: root.m.volume-muted;
                             ink: root.ink;
@@ -813,10 +822,12 @@ export component MusicPanel inherits Rectangle {
                         }
                     }
                     if !root.m.has-volume && root.m.volume-err != "": Text {
+                        horizontal-stretch: 1;
                         text: root.m.volume-err;
                         color: root.ink;
                         opacity: 0.5;
                         font-size: 11px;
+                        horizontal-alignment: right;
                         vertical-alignment: center;
                         overflow: elide;
                     }

@@ -108,7 +108,7 @@ Legenda: ✅ selesai & dicek user · 🟡 sudah dibangun, tinggal dicek manual /
 - `npm run build` (tsc strict + vite): lolos.
 - `npm test` (Vitest): **50 test lolos** (termasuk `mood.test.ts`) (termasuk lirik kata demi kata). Mencakup state machine, perekam shortcut, waktu relatif, posisi lagu, helper cuaca dua bahasa, kelengkapan kamus Indonesia, warna aksen dari cover, palet notch (kontras, gradien, fallback, pastel).
 - `impeccable detect`: 0 temuan.
-- `cargo test --manifest-path native/Cargo.toml`: **93 test lolos** (1 di-ignore: render PNG).
+- `cargo test --manifest-path native/Cargo.toml`: **94 test lolos** (1 di-ignore: render PNG).
 
 ## Berikutnya
 
