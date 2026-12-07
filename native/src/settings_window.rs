@@ -23,11 +23,12 @@ use crate::{
     palette,
     recorder::{self, Recorded},
     settings,
-    settings::{ColorPreset, Language, NotchStyle, Scale, Settings, Theme},
+    settings::{ColorPreset, Language, NotchStyle, Place, Scale, Settings, TempUnit, Theme},
     strings::{t, tv},
     tray,
     watch::{Placement, SharedPlacement},
-    win, Look, NavGroup, NavItem, SettingsWindow, Swatch, Tr,
+    weather,
+    win, Look, NavGroup, NavItem, SettingsWindow, Swatch, Tr, WeatherSettingsView,
 };
 
 const SAVE_DELAY: Duration = Duration::from_millis(300);
@@ -44,7 +45,7 @@ struct Pane {
     keywords: &'static str,
 }
 
-const PANES: [Pane; 6] = [
+const PANES: [Pane; 7] = [
     Pane {
         id: 0,
         title: "set.pane.appearance",
@@ -79,6 +80,13 @@ const PANES: [Pane; 6] = [
         group: "set.group.features",
         icon: "M4 6h16M4 11h11M4 16h7M17 14v6M14 20a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0",
         keywords: "song words provider lrclib lrc karaoke lirik lagu",
+    },
+    Pane {
+        id: 6,
+        title: "set.pane.weather",
+        group: "set.group.features",
+        icon: weather::RAIL_ICON,
+        keywords: "weather forecast temperature celsius fahrenheit city location open-meteo nominatim cuaca suhu kota lokasi ramalan",
     },
     Pane {
         id: 3,
@@ -144,6 +152,11 @@ struct Window {
     reset_armed: Cell<bool>,
     save_timer: Timer,
     reset_timer: Timer,
+    weather_query: RefCell<String>,
+    weather_results: RefCell<Option<Vec<Place>>>,
+    weather_search_error: RefCell<Option<String>>,
+    weather_search_gen: Cell<u64>,
+    weather_search_timer: Timer,
 }
 
 thread_local! {
@@ -185,6 +198,30 @@ pub fn open() {
 /// What is playing changed: the "Detected" row and the preview follow it.
 pub fn media_changed() {
     with(|w| w.refresh());
+}
+
+/// Weather state changed: refresh Settings > Weather and the island preview.
+pub fn weather_changed() {
+    with(|w| w.refresh());
+}
+
+pub fn weather_search_loaded(gen: u64, res: Result<Vec<Place>, String>) {
+    with(|w| {
+        if w.weather_search_gen.get() != gen {
+            return;
+        }
+        match res {
+            Ok(list) => {
+                *w.weather_results.borrow_mut() = Some(list);
+                *w.weather_search_error.borrow_mut() = None;
+            }
+            Err(e) => {
+                *w.weather_results.borrow_mut() = None;
+                *w.weather_search_error.borrow_mut() = Some(e);
+            }
+        }
+        w.refresh();
+    });
 }
 
 /// Write any change still waiting for its 0.3 s: called when the window closes and at exit.
@@ -432,6 +469,55 @@ fn build() -> Result<Rc<Window>, slint::PlatformError> {
         }
     });
 
+    // Weather
+    ui.on_weather_enabled_toggled(|v| commit(|s| s.weather_enabled = v));
+    ui.on_weather_auto_location_toggled(|v| commit(|s| s.weather_auto_location = v));
+    ui.on_weather_open_location_settings(|| {
+        let _ = weather::open_location_settings();
+    });
+    ui.on_weather_unit_picked(|i| commit(|s| s.weather_unit = if i == 1 { TempUnit::F } else { TempUnit::C }));
+    ui.on_weather_refresh(|| Island::with(|i| i.refresh_weather()));
+    ui.on_weather_city_picked(|idx| {
+        let picked = WINDOW.with(|w| {
+            w.borrow().as_ref().and_then(|win| {
+                let place = win.weather_results.borrow().as_ref().and_then(|r| r.get(idx as usize)).cloned();
+                if place.is_some() {
+                    win.weather_query.borrow_mut().clear();
+                    *win.weather_results.borrow_mut() = None;
+                    *win.weather_search_error.borrow_mut() = None;
+                    win.weather_search_gen.set(win.weather_search_gen.get().wrapping_add(1));
+                    win.weather_search_timer.stop();
+                }
+                place
+            })
+        });
+        if let Some(place) = picked {
+            commit(|s| {
+                s.weather_auto_location = false;
+                s.weather_place = Some(place);
+            });
+        }
+    });
+    ui.on_weather_search_edited(|q| {
+        with(|w| {
+            let q = q.to_string();
+            *w.weather_query.borrow_mut() = q.clone();
+            let gen = w.weather_search_gen.get().wrapping_add(1);
+            w.weather_search_gen.set(gen);
+            if q.trim().chars().count() < 2 {
+                w.weather_search_timer.stop();
+                *w.weather_results.borrow_mut() = None;
+                *w.weather_search_error.borrow_mut() = None;
+                w.refresh();
+                return;
+            }
+            let lang = current().map_or(Language::En, |s| s.language);
+            w.weather_search_timer.start(TimerMode::SingleShot, Duration::from_millis(300), move || {
+                weather::search_async(q.clone(), lang, gen);
+            });
+        });
+    });
+
     // Shortcuts, About
     ui.on_shortcut_key(|text, ctrl, alt, shift, meta| shortcut_key(&text, ctrl, alt, shift, meta));
     ui.on_reset_clicked(reset_clicked);
@@ -454,6 +540,11 @@ fn build() -> Result<Rc<Window>, slint::PlatformError> {
         reset_armed: Cell::new(false),
         save_timer: Timer::default(),
         reset_timer: Timer::default(),
+        weather_query: RefCell::new(String::new()),
+        weather_results: RefCell::new(None),
+        weather_search_error: RefCell::new(None),
+        weather_search_gen: Cell::new(0),
+        weather_search_timer: Timer::default(),
     }))
 }
 
@@ -555,6 +646,16 @@ impl Window {
         // Lyrics
         ui.set_lyrics_on(s.lyrics_enabled);
 
+        // Weather
+        let mut w_view = WeatherSettingsView::default();
+        Island::with(|i| {
+            let q = self.weather_query.borrow();
+            let res = self.weather_results.borrow();
+            let err = self.weather_search_error.borrow();
+            w_view = i.weather_settings_view(&q, res.as_deref(), err.as_deref());
+        });
+        ui.set_weather(w_view);
+
         // About
         ui.set_version(env!("CARGO_PKG_VERSION").into());
         ui.set_reset_armed(self.reset_armed.get());
@@ -568,6 +669,8 @@ impl Window {
         ui.set_stage_height((stage.style.height + stage.style.top + 52.0).max(150.0));
         ui.set_stage(stage.style);
         ui.set_stage_music(stage.music);
+        ui.set_stage_weather(stage.weather);
+        ui.set_stage_weather_badge(stage.weather_badge);
         ui.set_stage_tabs(stage.tabs);
         ui.set_stage_settings_label(stage.settings_label);
         let now = clock::now();
@@ -642,6 +745,20 @@ impl Window {
         tr.set_lyrics_folder(t(lang, "set.lyricsFolder").into());
         tr.set_lyrics_folder_hint(t(lang, "set.lyricsFolderHint").into());
         tr.set_open_folder(t(lang, "set.openFolder").into());
+        tr.set_show_weather(t(lang, "set.showWeather").into());
+        tr.set_show_weather_hint(t(lang, "set.showWeatherHint").into());
+        tr.set_location(t(lang, "set.location").into());
+        tr.set_auto_location(t(lang, "set.autoLocation").into());
+        tr.set_auto_location_hint(t(lang, "set.autoLocationHint").into());
+        tr.set_open_windows_settings(t(lang, "set.openWindowsSettings").into());
+        tr.set_locating(t(lang, "set.locating").into());
+        tr.set_city(t(lang, "set.city").into());
+        tr.set_search_city(t(lang, "set.searchCity").into());
+        tr.set_units(t(lang, "set.units").into());
+        tr.set_temperature(t(lang, "set.temperature").into());
+        tr.set_last_update(t(lang, "set.lastUpdate").into());
+        tr.set_sources(t(lang, "set.sources").into());
+        tr.set_sources_hint(t(lang, "set.sourcesHint").into());
     }
 }
 
@@ -700,7 +817,7 @@ mod tests {
             }
             assert!(!p.icon.is_empty() && !p.keywords.is_empty());
         }
-        assert_eq!(PANES.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 1, 2, 4, 5, 3]);
+        assert_eq!(PANES.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 1, 2, 4, 5, 6, 3]);
     }
 
     // The three things that touch Windows, replaced for the tests.
@@ -786,8 +903,8 @@ mod tests {
         let (_db, _) = start();
         with(|w| {
             assert_eq!(w.ui.get_pane_title(), "Appearance");
-            // The sidebar: Island has three pages, Features two (Music, Lyrics), Keby one.
-            assert_eq!(w.ui.get_nav().iter().map(|g| g.items.row_count()).collect::<Vec<_>>(), [3, 2, 1]);
+            // The sidebar: Island has three pages, Features three (Music, Lyrics, Weather), Keby one.
+            assert_eq!(w.ui.get_nav().iter().map(|g| g.items.row_count()).collect::<Vec<_>>(), [3, 3, 1]);
             w.ui.invoke_nav_picked(1);
             assert_eq!((w.ui.get_pane(), w.ui.get_pane_title().as_str()), (1, "Behavior"));
             w.ui.invoke_language_picked(1);
@@ -867,6 +984,28 @@ mod tests {
             assert!(w.ui.get_lyrics_on());
         });
         assert!(current().unwrap().lyrics_enabled);
+    }
+
+    #[test]
+    fn the_weather_page_switches_options_and_picks_a_city() {
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (_db, _) = start();
+        with(|w| {
+            w.ui.invoke_nav_picked(6);
+            assert_eq!(w.ui.get_pane_title(), "Weather");
+            w.ui.invoke_weather_unit_picked(1);
+            w.ui.invoke_weather_auto_location_toggled(false);
+            let gen = w.weather_search_gen.get();
+            let place = Place { name: "Bandung".into(), region: "West Java, Indonesia".into(), lat: -6.92, lon: 107.61 };
+            weather_search_loaded(gen, Ok(vec![place]));
+            assert_eq!(w.ui.get_weather().search_results.row_count(), 1);
+            w.ui.invoke_weather_city_picked(0);
+            w.ui.invoke_weather_enabled_toggled(false);
+        });
+        let s = current().unwrap();
+        assert_eq!(s.weather_unit, TempUnit::F);
+        assert!(!s.weather_auto_location && !s.weather_enabled);
+        assert_eq!(s.weather_place.as_ref().map(|p| p.name.as_str()), Some("Bandung"));
     }
 
     #[test]

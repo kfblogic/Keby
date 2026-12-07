@@ -17,6 +17,7 @@ tray-icon = "0.25"
 windows = { version = "0.62", features = [
     "Devices_Bluetooth",
     "Devices_Enumeration",
+    "Devices_Geolocation",
     "Devices_Radios",
     "Foundation",
     "Foundation_Collections",

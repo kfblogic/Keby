@@ -1,6 +1,7 @@
 import { Lamp } from "lamp.slint";
 import { MusicView, RailTab, NowPlayingRow, MusicPanel, Rail } from "music.slint";
 import { CalendarView, TimerView, CalendarPanel, TimerPanel, TimerPillRow } from "calendar.slint";
+import { WeatherView, WeatherBadge, WeatherIdleChip, WeatherPanel } from "weather.slint";
 
 // Everything about the pill that Settings can change. Rust builds it in one place (island.rs
 // `pill_style`) for both the island and the preview in Settings.
@@ -261,6 +262,8 @@ export component PillView inherits Rectangle {
     in property <ToastView> toast;
     in property <CalendarView> calendar;
     in property <TimerView> timer;
+    in property <WeatherView> weather;
+    in property <WeatherBadge> weather-badge;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -289,6 +292,8 @@ export component PillView inherits Rectangle {
     callback timer-resume();
     callback timer-stop();
     callback focus-window();
+    callback weather-refresh();
+    callback open-location-settings();
 
     // Keby sits in the Music view's corner while a song plays (moves to the rail when lyrics are open so he doesn't cover text).
     property <bool> keby-home: root.pill.mascot && root.tab == 0 && root.music.state == "playing" && !(root.music.lyrics-enabled && root.music.lyrics-open);
@@ -396,7 +401,12 @@ export component PillView inherits Rectangle {
                         look-y: root.look-y;
                     }
                 }
-                Rectangle {
+                if root.weather-badge.active: WeatherIdleChip {
+                    y: (parent.height - self.height) / 2;
+                    badge: root.weather-badge;
+                    ink: root.pill.ink;
+                }
+                if !root.weather-badge.active: Rectangle {
                     width: 8px;
                     Rectangle {
                         y: (parent.height - self.height) / 2;
@@ -539,6 +549,19 @@ export component PillView inherits Rectangle {
                 pick-minute(m) => { root.cal-pick-minute(m); }
                 clear-time => { root.cal-clear-time(); }
                 focus-window => { root.focus-window(); }
+            }
+            if root.tab == 4: WeatherPanel {
+                x: 16px;
+                y: 46px;
+                width: parent.width - 32px;
+                height: parent.height - 46px - 16px;
+                w: root.weather;
+                ink: root.pill.ink;
+                light: root.pill.light;
+                mascot: root.pill.mascot;
+                refresh => { root.weather-refresh(); }
+                open-location-settings => { root.open-location-settings(); }
+                open-settings => { root.open-settings(); }
             }
             if root.tab == 6: TimerPanel {
                 x: 16px;

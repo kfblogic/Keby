@@ -1,6 +1,7 @@
 import { PillView, PillStyle, HudView, ToastView } from "pill.slint";
 import { MusicView, RailTab } from "music.slint";
 import { CalendarView, TimerView } from "calendar.slint";
+import { WeatherView, WeatherBadge } from "weather.slint";
 
 // The island window never resizes (same rule as the WebView version): it is as big as the
 // largest panel and the pill animates inside it. Sizes and colours come from Rust (island.rs).
@@ -18,6 +19,8 @@ export component IslandWindow inherits Window {
     in property <ToastView> toast;
     in property <CalendarView> calendar;
     in property <TimerView> timer;
+    in property <WeatherView> weather;
+    in property <WeatherBadge> weather-badge;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -46,6 +49,8 @@ export component IslandWindow inherits Window {
     callback timer-resume();
     callback timer-stop();
     callback focus-window();
+    callback weather-refresh();
+    callback open-location-settings();
 
     title: "Keby Island";
     default-font-family: "Segoe UI";
@@ -69,6 +74,8 @@ export component IslandWindow inherits Window {
         toast: root.toast;
         calendar: root.calendar;
         timer: root.timer;
+        weather: root.weather;
+        weather-badge: root.weather-badge;
         tabs: root.tabs;
         tab: root.tab;
         settings-label: root.settings-label;
@@ -97,5 +104,7 @@ export component IslandWindow inherits Window {
         timer-resume => { root.timer-resume(); }
         timer-stop => { root.timer-stop(); }
         focus-window => { root.focus-window(); }
+        weather-refresh => { root.weather-refresh(); }
+        open-location-settings => { root.open-location-settings(); }
     }
 }

@@ -1,6 +1,7 @@
 import { Lamp } from "lamp.slint";
 import { PillView, PillStyle } from "pill.slint";
 import { MusicView, RailTab } from "music.slint";
+import { WeatherView, WeatherBadge, WeatherSettingsView, WeatherSettingsPane } from "weather.slint";
 import { Look, Card, Row, Segmented, Toggle, SliderRow, PresetTile, Swatch, Button, ShortcutRecorder } from "controls.slint";
 
 export { Look, Swatch }
@@ -84,6 +85,21 @@ export global Tr {
     in property <string> lyrics-folder;
     in property <string> lyrics-folder-hint;
     in property <string> open-folder;
+    // Weather
+    in property <string> show-weather;
+    in property <string> show-weather-hint;
+    in property <string> location;
+    in property <string> auto-location;
+    in property <string> auto-location-hint;
+    in property <string> open-windows-settings;
+    in property <string> locating;
+    in property <string> city;
+    in property <string> search-city;
+    in property <string> units;
+    in property <string> temperature;
+    in property <string> last-update;
+    in property <string> sources;
+    in property <string> sources-hint;
 }
 
 component CardTitle inherits Text {
@@ -191,6 +207,9 @@ export component SettingsWindow inherits Window {
     in property <string> detected-value;
     // Lyrics
     in property <bool> lyrics-on;
+    // Weather
+    in property <WeatherSettingsView> weather;
+    in-out property <string> weather-search-query;
     // About
     in property <string> version;
     in property <string> reset-label;
@@ -200,6 +219,8 @@ export component SettingsWindow inherits Window {
     in property <string> stage-date;
     in property <string> stage-time;
     in property <MusicView> stage-music;
+    in property <WeatherView> stage-weather;
+    in property <WeatherBadge> stage-weather-badge;
     in property <[RailTab]> stage-tabs;
     in property <string> stage-settings-label;
     in property <length> stage-height: 150px;
@@ -227,6 +248,13 @@ export component SettingsWindow inherits Window {
     callback follow-music-toggled(bool);
     callback lyrics-toggled(bool);
     callback open-lyrics-folder();
+    callback weather-enabled-toggled(bool);
+    callback weather-auto-location-toggled(bool);
+    callback weather-open-location-settings();
+    callback weather-search-edited(string);
+    callback weather-city-picked(int);
+    callback weather-unit-picked(int);
+    callback weather-refresh();
 
     HorizontalLayout {
         // Sidebar
@@ -423,6 +451,8 @@ export component SettingsWindow inherits Window {
                                     date: root.stage-date;
                                     time: root.stage-time;
                                     music: root.stage-music;
+                                    weather: root.stage-weather;
+                                    weather-badge: root.stage-weather-badge;
                                     tabs: root.stage-tabs;
                                     settings-label: root.stage-settings-label;
                                 }
@@ -723,6 +753,32 @@ export component SettingsWindow inherits Window {
                                     }
                                 }
                             }
+                        }
+
+                        if root.pane == 6: WeatherSettingsPane {
+                            v: root.weather;
+                            search-query <=> root.weather-search-query;
+                            l-show-weather: Tr.show-weather;
+                            l-show-weather-hint: Tr.show-weather-hint;
+                            l-location: Tr.location;
+                            l-auto-location: Tr.auto-location;
+                            l-auto-location-hint: Tr.auto-location-hint;
+                            l-open-windows-settings: Tr.open-windows-settings;
+                            l-locating: Tr.locating;
+                            l-city: Tr.city;
+                            l-search-city: Tr.search-city;
+                            l-units: Tr.units;
+                            l-temperature: Tr.temperature;
+                            l-last-update: Tr.last-update;
+                            l-sources: Tr.sources;
+                            l-sources-hint: Tr.sources-hint;
+                            enabled-toggled(v) => { root.weather-enabled-toggled(v); }
+                            auto-location-toggled(v) => { root.weather-auto-location-toggled(v); }
+                            open-location-settings => { root.weather-open-location-settings(); }
+                            search-edited(q) => { root.weather-search-edited(q); }
+                            city-picked(i) => { root.weather-city-picked(i); }
+                            unit-picked(i) => { root.weather-unit-picked(i); }
+                            refresh => { root.weather-refresh(); }
                         }
 
                         if root.pane == 3: VerticalLayout {

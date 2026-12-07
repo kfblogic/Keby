@@ -1,0 +1,628 @@
+// Weather panel, idle pill weather chip, weather icons, and Settings > Weather pane.
+// Port of src/weather/Weather.tsx, src/weather/WeatherIcon.tsx, and the weather pane in
+// src/settings/SettingsApp.tsx, V2 look.
+
+import { Lamp } from "lamp.slint";
+import { Look, Card, Row, Segmented, Toggle, Button } from "controls.slint";
+
+export struct WeatherDay {
+    weekday: string,
+    // "clear", "partly", "cloudy", "fog", "drizzle", "rain", "snow", "storm"
+    sky: string,
+    label: string,
+    max: string,
+    min: string,
+}
+
+export struct WeatherBadge {
+    active: bool,
+    sky: string,
+    is-day: bool,
+    temp: string,
+    label: string,
+}
+
+export struct WeatherView {
+    // "off", "loading", "locating", "error", "ready"
+    state: string,
+    temp: string,
+    condition: string,
+    sky: string,
+    is-day: bool,
+    place: string,
+    place-full: string,
+    auto: bool,
+    details: string,
+    status: string,
+    status-warn: bool,
+    source: string,
+    refreshing: bool,
+    days: [WeatherDay],
+    empty-title: string,
+    empty-mood: string,
+    show-location-btn: bool,
+    show-settings-btn: bool,
+    l-location-btn: string,
+    l-settings-btn: string,
+    l-refresh: string,
+    l-refresh-label: string,
+}
+
+export struct WeatherCityOption {
+    name: string,
+    region: string,
+}
+
+export struct WeatherSettingsView {
+    enabled: bool,
+    auto-location: bool,
+    unit-index: int,
+    location-failed: bool,
+    location-title: string,
+    location-hint: string,
+    show-windows-btn: bool,
+    locating: bool,
+    city-hint: string,
+    search-results: [WeatherCityOption],
+    search-empty: string,
+    search-error: string,
+    last-update-hint: string,
+    refreshing: bool,
+    refresh-label: string,
+}
+
+export component WeatherIcon inherits Rectangle {
+    in property <string> sky: "cloudy";
+    in property <bool> is-day: true;
+    in property <color> ink;
+    in property <length> stroke-width: 1.8px;
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.sky == "clear"
+            ? (root.is-day
+                ? "M16 12a4 4 0 1 0 -8 0a4 4 0 1 0 8 0M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+                : "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z")
+            : root.sky == "partly"
+                ? "M8 3.5v1M3.5 8h1M4.8 4.8l.7.7M11.2 4.8l-.7.7M5.6 10.2A3 3 0 1 1 10.8 7M17 20a4 4 0 0 0 0-8 5.3 5.3 0 0 0-10 1.8A3.1 3.1 0 0 0 7.2 20z"
+            : root.sky == "fog"
+                ? "M4 9h16M4 13h16M7 17h10M9 5h6"
+            : root.sky == "drizzle"
+                ? "M17.5 15a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.3 2A3.5 3.5 0 0 0 6.5 15zM8 19v.01M12 18v.01M16 19v.01"
+            : root.sky == "rain"
+                ? "M17.5 14a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.3 2A3.5 3.5 0 0 0 6.5 14zM8 17l-1 3M12 17l-1 3M16 17l-1 3"
+            : root.sky == "snow"
+                ? "M17.5 14a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.3 2A3.5 3.5 0 0 0 6.5 14zM8 18h.01M12 20h.01M16 18h.01M10 22h.01M14 22h.01"
+            : root.sky == "storm"
+                ? "M17.5 14a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.3 2A3.5 3.5 0 0 0 6.5 14zM13 14l-2.5 4h3L11 22"
+            : "M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.3 2A3.5 3.5 0 0 0 6.5 19z";
+        stroke: root.ink;
+        stroke-width: root.stroke-width;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+}
+
+export component WeatherIdleChip inherits Rectangle {
+    in property <WeatherBadge> badge;
+    in property <color> ink;
+
+    width: row.preferred-width;
+    height: 20px;
+
+    row := HorizontalLayout {
+        spacing: 5px;
+        alignment: center;
+        Rectangle {
+            width: 15px;
+            WeatherIcon {
+                y: (parent.height - self.height) / 2;
+                width: 15px;
+                height: 15px;
+                sky: root.badge.sky;
+                is-day: root.badge.is-day;
+                ink: root.ink;
+                stroke-width: 1.8px;
+            }
+        }
+        Text {
+            text: root.badge.temp;
+            color: root.ink;
+            opacity: 0.85;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component PanelActionButton inherits Rectangle {
+    in property <string> text;
+    in property <color> ink;
+    callback clicked();
+
+    width: label.preferred-width + 24px;
+    height: 28px;
+    border-radius: 14px;
+    background: area.has-hover ? root.ink.with-alpha(0.14) : root.ink.with-alpha(0.08);
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    label := Text {
+        text: root.text;
+        color: root.ink;
+        font-size: 12px;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component WeatherPanel inherits Rectangle {
+    in property <WeatherView> w;
+    in property <color> ink;
+    in property <color> light;
+    in property <bool> mascot;
+    callback refresh();
+    callback open-location-settings();
+    callback open-settings();
+
+    if root.w.state == "loading" || root.w.state == "locating": Text {
+        x: 0px;
+        y: 0px;
+        text: root.w.empty-title;
+        color: root.ink;
+        opacity: 0.45;
+        font-size: 12px;
+    }
+
+    if root.w.state == "off" || root.w.state == "error": Rectangle {
+        border-width: 1px;
+        border-color: root.ink.with-alpha(0.15);
+        border-radius: 16px;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding-left: 16px;
+            padding-right: 16px;
+
+            if root.mascot: Rectangle {
+                height: 56px;
+                Lamp {
+                    x: (parent.width - self.width) / 2;
+                    size: 56px;
+                    mood: root.w.empty-mood != "" ? root.w.empty-mood : "hmm";
+                    light: root.light;
+                    text-color: root.ink;
+                }
+            }
+            Text {
+                text: root.w.empty-title;
+                color: root.ink;
+                opacity: 0.65;
+                font-size: 13px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if root.w.show-location-btn || root.w.show-settings-btn: HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                if root.w.show-location-btn: PanelActionButton {
+                    text: root.w.l-location-btn;
+                    ink: root.ink;
+                    clicked => { root.open-location-settings(); }
+                }
+                if root.w.show-settings-btn: PanelActionButton {
+                    text: root.w.l-settings-btn;
+                    ink: root.ink;
+                    clicked => { root.open-settings(); }
+                }
+            }
+        }
+    }
+
+    if root.w.state == "ready": VerticalLayout {
+        spacing: 8px;
+        padding-left: 2px;
+        padding-right: 2px;
+
+        // Current conditions
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: 36px;
+                WeatherIcon {
+                    y: (parent.height - self.height) / 2;
+                    width: 36px;
+                    height: 36px;
+                    sky: root.w.sky;
+                    is-day: root.w.is-day;
+                    ink: root.ink;
+                    stroke-width: 1.8px;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text {
+                        text: root.w.temp;
+                        color: root.ink;
+                        font-size: 26px;
+                        font-weight: 600;
+                        vertical-alignment: bottom;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.w.condition;
+                        color: root.ink;
+                        opacity: 0.72;
+                        font-size: 13px;
+                        overflow: elide;
+                        vertical-alignment: bottom;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: start;
+                    if root.w.auto: Rectangle {
+                        width: 12px;
+                        Path {
+                            y: (parent.height - self.height) / 2;
+                            width: 11px;
+                            height: 11px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            commands: "M21 3 3 10.5l7.5 3L13.5 21z";
+                            fill: root.ink.with-alpha(0.62);
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.w.details;
+                        color: root.ink;
+                        opacity: 0.62;
+                        font-size: 12px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // 5-day forecast
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 4px;
+
+            for day in root.w.days: Rectangle {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                border-radius: 10px;
+                background: root.ink.with-alpha(0.06);
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    padding-left: 4px;
+                    padding-right: 4px;
+
+                    Text {
+                        text: day.weekday;
+                        color: root.ink;
+                        opacity: 0.62;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                    Rectangle {
+                        height: 18px;
+                        WeatherIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            sky: day.sky;
+                            is-day: true;
+                            ink: root.ink;
+                            stroke-width: 1.8px;
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        Text {
+                            text: day.max;
+                            color: root.ink;
+                            font-size: 11px;
+                            font-weight: 500;
+                        }
+                        Text {
+                            text: day.min;
+                            color: root.ink;
+                            opacity: 0.5;
+                            font-size: 11px;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Footer: freshness/error on left, attribution + refresh on right
+        HorizontalLayout {
+            height: 20px;
+            spacing: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.w.status;
+                color: root.w.status-warn ? #fcd34d : root.ink;
+                opacity: root.w.status-warn ? 1 : 0.52;
+                font-size: 10px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: root.w.source;
+                color: root.ink;
+                opacity: 0.5;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: ref-text.preferred-width + 14px;
+                height: 20px;
+                border-radius: 10px;
+                background: (ref-area.has-hover && !root.w.refreshing) ? root.ink.with-alpha(0.12) : root.ink.with-alpha(0.06);
+                opacity: root.w.refreshing ? 0.45 : 0.85;
+                accessible-role: button;
+                accessible-label: root.w.l-refresh-label;
+                accessible-action-default => {
+                    if (!root.w.refreshing) { root.refresh(); }
+                }
+                ref-text := Text {
+                    text: root.w.l-refresh;
+                    color: root.ink;
+                    font-size: 10px;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+                ref-area := TouchArea {
+                    clicked => {
+                        if (!root.w.refreshing) {
+                            root.refresh();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component WeatherCardTitle inherits Text {
+    color: Look.muted;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+export component WeatherSettingsPane inherits VerticalLayout {
+    in property <WeatherSettingsView> v;
+    in-out property <string> search-query;
+
+    // Translated labels from Tr
+    in property <string> l-show-weather;
+    in property <string> l-show-weather-hint;
+    in property <string> l-location;
+    in property <string> l-auto-location;
+    in property <string> l-auto-location-hint;
+    in property <string> l-open-windows-settings;
+    in property <string> l-locating;
+    in property <string> l-city;
+    in property <string> l-search-city;
+    in property <string> l-units;
+    in property <string> l-temperature;
+    in property <string> l-last-update;
+    in property <string> l-sources;
+    in property <string> l-sources-hint;
+
+    callback enabled-toggled(bool);
+    callback auto-location-toggled(bool);
+    callback open-location-settings();
+    callback search-edited(string);
+    callback city-picked(int);
+    callback unit-picked(int);
+    callback refresh();
+
+    spacing: 16px;
+
+    Card {
+        Row {
+            label: root.l-show-weather;
+            hint: root.l-show-weather-hint;
+            Toggle {
+                checked: root.v.enabled;
+                toggled(on) => { root.enabled-toggled(on); }
+            }
+        }
+    }
+
+    if root.v.enabled: WeatherCardTitle { text: root.l-location; }
+    if root.v.enabled: Card {
+        Row {
+            label: root.l-auto-location;
+            hint: root.l-auto-location-hint;
+            Toggle {
+                checked: root.v.auto-location;
+                toggled(on) => { root.auto-location-toggled(on); }
+            }
+        }
+
+        if root.v.auto-location: Row {
+            separator: true;
+            label: root.v.location-title;
+            hint: root.v.location-hint;
+            if root.v.show-windows-btn: Button {
+                text: root.l-open-windows-settings;
+                clicked => { root.open-location-settings(); }
+            }
+            if !root.v.show-windows-btn && root.v.locating: Text {
+                text: root.l-locating;
+                color: Look.muted;
+                font-size: 12px;
+            }
+        }
+
+        if !root.v.auto-location: Row {
+            separator: true;
+            label: root.l-city;
+            hint: root.v.city-hint;
+        }
+
+        if !root.v.auto-location: VerticalLayout {
+            padding-top: 2px;
+            padding-bottom: 12px;
+            spacing: 8px;
+
+            Rectangle {
+                height: 34px;
+                border-radius: 12px;
+                background: Look.field;
+
+                Path {
+                    x: 11px;
+                    y: (parent.height - self.height) / 2;
+                    width: 14px;
+                    height: 14px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M20 20l-4-4";
+                    stroke: Look.muted;
+                    stroke-width: 2.4px;
+                    stroke-line-cap: round;
+                }
+                city-input := TextInput {
+                    x: 32px;
+                    width: parent.width - 44px;
+                    height: parent.height;
+                    text <=> root.search-query;
+                    color: Look.text;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    edited => { root.search-edited(self.text); }
+                }
+                Text {
+                    x: 32px;
+                    height: parent.height;
+                    visible: root.search-query == "";
+                    text: root.l-search-city;
+                    color: Look.faint;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+            }
+
+            if root.v.search-error != "": Text {
+                text: root.v.search-error;
+                color: Look.danger;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            if root.v.search-empty != "": Text {
+                text: root.v.search-empty;
+                color: Look.muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            if root.v.search-results.length > 0: Rectangle {
+                border-radius: 12px;
+                background: #ffffff08;
+                border-width: 1px;
+                border-color: Look.sep;
+                clip: true;
+
+                VerticalLayout {
+                    for city[idx] in root.v.search-results: Rectangle {
+                        height: 36px;
+                        background: item-area.has-hover ? #ffffff14 : transparent;
+
+                        if idx > 0: Rectangle {
+                            y: 0px;
+                            height: 1px;
+                            background: Look.sep;
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Text {
+                                text: city.name;
+                                color: Look.text;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: city.region;
+                                color: Look.muted;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
+                        item-area := TouchArea {
+                            clicked => {
+                                root.search-query = "";
+                                root.city-picked(idx);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.v.enabled: WeatherCardTitle { text: root.l-units; }
+    if root.v.enabled: Card {
+        Row {
+            label: root.l-temperature;
+            Segmented {
+                options: ["°C", "°F"];
+                current: root.v.unit-index;
+                picked(i) => { root.unit-picked(i); }
+            }
+        }
+    }
+
+    if root.v.enabled: Card {
+        Row {
+            label: root.l-last-update;
+            hint: root.v.last-update-hint;
+            Button {
+                text: root.v.refresh-label;
+                clicked => {
+                    if (!root.v.refreshing) {
+                        root.refresh();
+                    }
+                }
+            }
+        }
+        Row {
+            separator: true;
+            label: root.l-sources;
+            hint: root.l-sources-hint;
+        }
+    }
+}

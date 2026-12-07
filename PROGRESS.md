@@ -108,7 +108,7 @@ Legenda: ✅ selesai & dicek user · 🟡 sudah dibangun, tinggal dicek manual /
 - `npm run build` (tsc strict + vite): lolos.
 - `npm test` (Vitest): **50 test lolos** (termasuk `mood.test.ts`) (termasuk lirik kata demi kata). Mencakup state machine, perekam shortcut, waktu relatif, posisi lagu, helper cuaca dua bahasa, kelengkapan kamus Indonesia, warna aksen dari cover, palet notch (kontras, gradien, fallback, pastel).
 - `impeccable detect`: 0 temuan.
-- `cargo test --manifest-path native/Cargo.toml`: **107 test lolos** (1 di-ignore: render PNG).
+- `cargo test --manifest-path native/Cargo.toml`: **118 test lolos** (1 di-ignore: render PNG).
 
 ## Berikutnya
 
@@ -137,6 +137,7 @@ Rancangan: [`docs/superpowers/specs/2026-11-30-native-ui-design.md`](docs/superp
 | 7 | HUD + volume (`hud.rs`, `volume.rs`, kontrol volume di panel Musik, saklar Indikator sistem di Pengaturan → Perilaku) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 8 | Notifikasi | ⬜ |
 | 9 | Kalender + Timer (`tasks.rs`, `calendar.slint`, pengingat task + Pomodoro/countdown) | 🟡 test otomatis lulus; tinggal dicek manual |
-| 10-17 | Cuaca, Clipboard, Shelf, Konversi, Claude, Terjemah, Pengemasan, Cutover | ⬜ |
+| 10 | Cuaca (`weather.rs` WinHTTP + `cache`, lokasi otomatis/kota manual, UI + Pengaturan Cuaca) | 🟡 test otomatis lulus; tinggal dicek manual |
+| 11-17 | Clipboard, Shelf, Konversi, Claude, Terjemah, Pengemasan, Cutover | ⬜ |
 
 Keputusan: V2 saja, renderer software, updater diganti, installer `cargo-packager`, Terjemah lewat WebView sesaat, Pengaturan native, lisensi Slint belum dipilih (repo belum punya lisensi).

@@ -29,6 +29,7 @@ mod tasks;
 mod tray;
 mod volume;
 mod watch;
+mod weather;
 mod win;
 mod hud;
 
@@ -74,6 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     island::Island::with(|i| {
         i.start_media();
         i.start_hud();
+        i.start_weather();
     });
     log::info!("Keby Island (native) started");
 

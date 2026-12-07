@@ -30,7 +30,8 @@ use crate::{
     strings::t,
     tasks::{self, CalendarState, Phase, TasksMsg, TimerEngine, BREAK_MIN, FOCUS_MIN, TAB_CALENDAR, TAB_TIMER, TOAST_MS},
     volume::{self, Volume},
-    CalendarView, HudView, IslandWindow, MusicView, PillStyle, RailTab, TimerView, ToastView,
+    weather::{self, WeatherState},
+    CalendarView, HudView, IslandWindow, MusicView, PillStyle, RailTab, TimerView, ToastView, WeatherBadge, WeatherSettingsView, WeatherView,
 };
 
 // Same delays as useIsland.ts: a passing cursor doesn't open it, a brief exit doesn't close it.
@@ -142,6 +143,8 @@ pub struct Stage {
     pub toast: ToastView,
     pub calendar: CalendarView,
     pub timer: TimerView,
+    pub weather: WeatherView,
+    pub weather_badge: WeatherBadge,
     pub tabs: ModelRc<RailTab>,
     pub settings_label: SharedString,
 }
@@ -164,6 +167,7 @@ pub struct Island {
     hud: RefCell<Option<Hud>>,
     calendar: RefCell<CalendarState>,
     timer: RefCell<TimerEngine>,
+    weather: RefCell<WeatherState>,
     toast: RefCell<Option<ToastState>>,
     /// The view open in the panel (a rail tab's id).
     tab: Cell<i32>,
@@ -192,6 +196,11 @@ impl Island {
         let pill = SharedPill::default();
         let mut cal = CalendarState::default();
         cal.load(db.as_deref(), settings.language);
+        let weather_state = WeatherState {
+            report: db.as_deref().and_then(weather::load_cache),
+            problem: (!settings.weather_enabled).then_some(weather::Problem::Disabled),
+            refreshing: false,
+        };
         let island = Rc::new(Self {
             ui: ui.as_weak(),
             db,
@@ -200,6 +209,7 @@ impl Island {
             hud: RefCell::default(),
             calendar: RefCell::new(cal),
             timer: RefCell::default(),
+            weather: RefCell::new(weather_state),
             toast: RefCell::default(),
             settings: RefCell::new(settings),
             media: RefCell::default(),
@@ -249,6 +259,10 @@ impl Island {
                 tasks::focus_window(ui.window());
             }
         }));
+        ui.on_weather_refresh(|| Island::with(|i| i.refresh_weather()));
+        ui.on_open_location_settings(|| {
+            let _ = weather::open_location_settings();
+        });
         island.tick_clock();
         island.clock_timer.start(TimerMode::Repeated, Duration::from_secs(1), || Island::with(|i| i.tick_clock()));
         island.wake();
@@ -271,13 +285,30 @@ impl Island {
 
     /// New settings from the Settings window: they apply at once.
     pub fn update(&self, settings: Settings) {
+        let refetch = {
+            let old = self.settings.borrow();
+            weather::needs_refetch(&old, &settings)
+        };
         self.media_on.store(settings.music_enabled, Ordering::Relaxed);
         self.hud_on.store(settings.hud_enabled, Ordering::Relaxed);
         if !settings.hud_enabled {
             *self.hud.borrow_mut() = None;
             self.hud_timer.stop();
         }
+        if !settings.weather_enabled {
+            let mut w = self.weather.borrow_mut();
+            w.problem = Some(weather::Problem::Disabled);
+            w.refreshing = false;
+        } else if refetch {
+            let mut w = self.weather.borrow_mut();
+            if w.problem == Some(weather::Problem::Disabled) {
+                w.problem = None;
+            }
+        }
         *self.settings.borrow_mut() = settings;
+        if refetch && self.settings.borrow().weather_enabled {
+            weather::wake(&self.settings.borrow());
+        }
         self.tick_clock();
         self.sync_lyrics();
         self.apply();
@@ -474,7 +505,18 @@ impl Island {
 
     fn apply(&self) {
         let stage = self.stage(self.mode.get());
-        let (playing, asleep, hud_active) = (self.media.borrow().playing(&self.settings.borrow()), self.asleep.get(), self.hud.borrow().is_some());
+        let (playing, asleep, hud_active, weather_err, weather_load) = {
+            let s = self.settings.borrow();
+            let m = self.media.borrow();
+            let w = self.weather.borrow();
+            (
+                m.playing(&s),
+                self.asleep.get(),
+                self.hud.borrow().is_some(),
+                weather::is_failed(&s, &w),
+                weather::is_loading(&s, &w),
+            )
+        };
         // The gap above a floating pill counts as part of it for the cursor: the screen edge stays a target.
         let style = &stage.style;
         self.pill.store(pack(Size { width: style.width as f64, height: (style.height + style.top) as f64 }), Ordering::Relaxed);
@@ -486,10 +528,22 @@ impl Island {
         ui.set_toast(stage.toast);
         ui.set_calendar(stage.calendar);
         ui.set_timer(stage.timer);
+        ui.set_weather(stage.weather);
+        ui.set_weather_badge(stage.weather_badge);
         ui.set_tabs(stage.tabs);
         ui.set_tab(self.tab.get());
         ui.set_settings_label(stage.settings_label);
-        ui.set_mood(pick_mood(MoodInput { playing, hud: hud_active, ..MoodInput::new(self.mode.get(), asleep) }).name().into());
+        ui.set_mood(
+            pick_mood(MoodInput {
+                playing,
+                hud: hud_active,
+                error: weather_err,
+                loading: weather_load,
+                ..MoodInput::new(self.mode.get(), asleep)
+            })
+            .name()
+            .into(),
+        );
     }
 
     /// The cursor entered or left the pill. Restarting the timer cancels the pending change.
@@ -517,6 +571,54 @@ impl Island {
     pub fn start_hud(&self) {
         hud::start(self.hud_on.clone());
         volume::refresh_async();
+    }
+
+    pub fn start_weather(&self) {
+        weather::start(self.db.clone(), &self.settings.borrow());
+    }
+
+    pub fn refresh_weather(&self) {
+        weather::wake(&self.settings.borrow());
+    }
+
+    pub fn weather_disabled(&self) {
+        {
+            let mut w = self.weather.borrow_mut();
+            w.refreshing = false;
+            w.problem = Some(weather::Problem::Disabled);
+        }
+        self.apply();
+    }
+
+    pub fn weather_refreshing(&self) {
+        self.weather.borrow_mut().refreshing = true;
+        self.apply();
+    }
+
+    pub fn weather_loaded(&self, res: Result<weather::Report, weather::Problem>) {
+        {
+            let mut w = self.weather.borrow_mut();
+            w.refreshing = false;
+            match res {
+                Ok(report) => {
+                    w.report = Some(report);
+                    w.problem = None;
+                }
+                Err(problem) => {
+                    w.problem = Some(problem);
+                }
+            }
+        }
+        self.apply();
+    }
+
+    pub fn weather_settings_view(
+        &self,
+        query: &str,
+        results: Option<&[crate::settings::Place]>,
+        err: Option<&str>,
+    ) -> WeatherSettingsView {
+        weather::settings_view(&self.settings.borrow(), &self.weather.borrow(), query, results, err, weather::now_secs())
     }
 
     pub fn hud_changed(&self, h: Hud) {
@@ -700,6 +802,7 @@ impl Island {
         let m = self.media.borrow();
         let hud = self.hud.borrow();
         let toast = self.toast.borrow();
+        let w = self.weather.borrow();
         let k = self.k();
         let toast_view = match toast.as_ref() {
             Some(ts) => ToastView { active: true, icon: ts.icon.into(), text: ts.text.as_str().into() },
@@ -712,6 +815,8 @@ impl Island {
             toast: toast_view,
             calendar: self.calendar.borrow().view(s.language),
             timer: self.timer.borrow().view(s.language, tasks::now_ms()),
+            weather: weather::view(&s, &w, weather::now_secs()),
+            weather_badge: weather::badge(&s, &w),
             tabs: music::tabs(s.language),
             settings_label: t(s.language, "island.settings").into(),
         }
