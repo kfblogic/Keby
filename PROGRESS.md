@@ -108,7 +108,7 @@ Legenda: ✅ selesai & dicek user · 🟡 sudah dibangun, tinggal dicek manual /
 - `npm run build` (tsc strict + vite): lolos.
 - `npm test` (Vitest): **50 test lolos** (termasuk `mood.test.ts`) (termasuk lirik kata demi kata). Mencakup state machine, perekam shortcut, waktu relatif, posisi lagu, helper cuaca dua bahasa, kelengkapan kamus Indonesia, warna aksen dari cover, palet notch (kontras, gradien, fallback, pastel).
 - `impeccable detect`: 0 temuan.
-- `cargo test --manifest-path native/Cargo.toml`: **174 test lolos** (1 di-ignore: render PNG).
+- `cargo test --manifest-path native/Cargo.toml`: **179 test lolos** (1 di-ignore: render PNG).
 
 ## Berikutnya
 
@@ -142,7 +142,7 @@ Rancangan: [`docs/superpowers/specs/2026-11-30-native-ui-design.md`](docs/superp
 | 12 | Shelf + Drop Zone (`shell.rs`, `dropzone.rs`, `shelf.rs`, `shelf.slint`, thumbnail Shell/PDF, drag-out) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 13 | Konversi File (`convert.rs`, `convert.slint`, WIC EXIF/format + image/Word/LibreOffice → PDF, drop zone terbelah, Pengaturan Konversi) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 14 | Claude (`claude.rs`, `claude.slint`, hooks + izin di notch + Pengaturan Claude) | 🟡 test otomatis lulus; tinggal dicek manual |
-| 15 | Terjemah | ⬜ |
+| 15 | Terjemah (`translate.rs`, `translate.slint`, WebView2 sesaat di child HWND, Google/DeepL) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 16 | Pengemasan + Updater (`updater.rs`, `updater.slint`, `cargo-packager`, Minisign, sparse package) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 17 | Cutover | ⬜ |
 

@@ -33,6 +33,7 @@ mod shelf;
 mod shell;
 mod strings;
 mod tasks;
+mod translate;
 mod tray;
 mod updater;
 mod volume;

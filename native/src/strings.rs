@@ -490,6 +490,23 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
         "set.updateInstalling" => ("Installing…", "Lagi dipasang…"),
         "set.updateFailed" => ("Update failed: {error}", "Update gagal: {error}"),
         "toast.update" => ("Keby {version} is ready. Install it in Settings → About", "Keby {version} sudah siap. Pasang di Pengaturan → Tentang"),
+        "island.tab.translate" => ("Translate", "Terjemah"),
+        "translate.google" => ("Google", "Google"),
+        "translate.deepl" => ("DeepL", "DeepL"),
+        "translate.reload" => ("Reload", "Muat ulang"),
+        "translate.openBrowser" => ("Open in browser", "Buka di browser"),
+        "translate.retry" => ("Try again", "Coba lagi"),
+        "translate.status.idle" => ("Idle", "Siap"),
+        "translate.status.loading" => ("Loading…", "Memuat…"),
+        "translate.status.ready" => ("Ready", "Siap"),
+        "translate.status.error" => ("Error", "Gagal"),
+        "translate.loadingHint" => ("Opening {name}…", "Membuka {name}…"),
+        "translate.errRuntimeTitle" => ("WebView2 Runtime not found", "WebView2 Runtime nggak ketemu"),
+        "translate.errRuntimeHint" => ("Install Microsoft Edge WebView2 Runtime to translate inside the island, or open it in your browser.", "Pasang Microsoft Edge WebView2 Runtime buat menerjemahkan di dalam island, atau buka lewat browser."),
+        "translate.errInitTitle" => ("Couldn't start translator", "Gagal membuka penerjemah"),
+        "translate.errInitHint" => ("WebView2 failed to initialize ({reason}). Try again or open in your browser.", "WebView2 gagal dijalankan ({reason}). Coba lagi atau buka di browser."),
+        "translate.errNavTitle" => ("Couldn't load page", "Halaman gagal dimuat"),
+        "translate.errNavHint" => ("Check your internet connection ({reason}), then try again or open in your browser.", "Cek koneksi internetmu ({reason}), lalu coba lagi atau buka di browser."),
         _ => return None,
     })
 }
@@ -586,6 +603,13 @@ mod tests {
             "set.updateNone", "set.updateAvailable", "set.updateInstall",
             "set.updateDownloading", "set.updateDownloadingPct", "set.updateInstalling",
             "set.updateFailed", "toast.update",
+            "island.tab.translate", "translate.google", "translate.deepl",
+            "translate.reload", "translate.openBrowser", "translate.retry",
+            "translate.status.idle", "translate.status.loading", "translate.status.ready",
+            "translate.status.error", "translate.loadingHint",
+            "translate.errRuntimeTitle", "translate.errRuntimeHint",
+            "translate.errInitTitle", "translate.errInitHint",
+            "translate.errNavTitle", "translate.errNavHint",
         ] {
             let (en, id) = pair(key).unwrap();
             assert!(!en.is_empty() && !id.is_empty(), "{key}");

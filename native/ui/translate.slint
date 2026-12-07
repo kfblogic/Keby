@@ -1,0 +1,288 @@
+// The Translate tab inside the island (V2 look).
+// The live WebView2 child HWND is mounted strictly over the viewport rectangle below the toolbar
+// only while this tab is active in Expanded mode, and destroyed immediately when closed.
+import { Lamp } from "lamp.slint";
+
+export struct TranslateView {
+    // "google" or "deepl"
+    engine: string,
+    // "idle", "loading", "ready", "error"
+    status: string,
+    status-label: string,
+    error-title: string,
+    error-hint: string,
+    loading-hint: string,
+    // Localized labels.
+    l-google: string,
+    l-deepl: string,
+    l-reload: string,
+    l-open-browser: string,
+    l-retry: string,
+}
+
+component EnginePill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <color> ink;
+    in property <color> light;
+    callback clicked();
+
+    height: 26px;
+    border-radius: 13px;
+    background: root.active
+        ? root.light.with-alpha(0.24)
+        : (area.has-hover ? root.ink.with-alpha(0.14) : root.ink.with-alpha(0.06));
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        Text {
+            text: root.label;
+            color: root.active ? root.light : root.ink;
+            opacity: root.active ? 1 : 0.78;
+            font-size: 12px;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ToolbarIconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <color> ink;
+    callback clicked();
+
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    background: area.has-hover ? root.ink.with-alpha(0.16) : root.ink.with-alpha(0.06);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 13px;
+        height: 13px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: root.ink;
+        opacity: area.has-hover ? 1 : 0.78;
+        stroke-width: 2.1px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <color> ink;
+    in property <color> light;
+    callback clicked();
+
+    height: 28px;
+    border-radius: 14px;
+    background: root.primary
+        ? (area.has-hover ? root.light.with-alpha(0.34) : root.light.with-alpha(0.24))
+        : (area.has-hover ? root.ink.with-alpha(0.18) : root.ink.with-alpha(0.1));
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.label;
+            color: root.primary ? root.light : root.ink;
+            font-size: 12px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TranslatePanel inherits Rectangle {
+    in property <TranslateView> t;
+    in property <color> ink;
+    in property <color> light;
+    in property <bool> mascot: true;
+    callback pick-engine(string);
+    callback reload();
+    callback open-browser();
+
+    VerticalLayout {
+        spacing: 8px;
+
+        // Top toolbar (30px tall, + 8px spacing = 38px; matches translate::TOOLBAR_HEIGHT + TOOLBAR_GAP).
+        HorizontalLayout {
+            height: 30px;
+            spacing: 6px;
+            alignment: stretch;
+
+            EnginePill {
+                y: (parent.height - self.height) / 2;
+                label: root.t.l-google;
+                active: root.t.engine == "google";
+                ink: root.ink;
+                light: root.light;
+                clicked => { root.pick-engine("google"); }
+            }
+            EnginePill {
+                y: (parent.height - self.height) / 2;
+                label: root.t.l-deepl;
+                active: root.t.engine == "deepl";
+                ink: root.ink;
+                light: root.light;
+                clicked => { root.pick-engine("deepl"); }
+            }
+
+            // Status badge.
+            Rectangle {
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    padding-left: 6px;
+
+                    Rectangle {
+                        width: 7px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: root.t.status == "error"
+                                ? #ff6b6b
+                                : root.t.status == "ready"
+                                    ? #5ce08a
+                                    : root.light;
+                        }
+                    }
+                    Text {
+                        text: root.t.status-label;
+                        color: root.ink;
+                        opacity: 0.65;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            // Reload button.
+            ToolbarIconButton {
+                y: (parent.height - self.height) / 2;
+                icon: "M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6";
+                label: root.t.l-reload;
+                ink: root.ink;
+                clicked => { root.reload(); }
+            }
+            // Open in external browser button.
+            ToolbarIconButton {
+                y: (parent.height - self.height) / 2;
+                icon: "M14 5h5v5M10 14L19 5M19 14v5H5V5h5";
+                label: root.t.l-open-browser;
+                ink: root.ink;
+                clicked => { root.open-browser(); }
+            }
+        }
+
+        // Viewport backdrop: sits behind the native WebView2 child HWND, showing a loading hint
+        // until WebView2 mounts, or a clear error + recovery actions if WebView2 is unavailable.
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 10px;
+            background: root.ink.with-alpha(0.06);
+            clip: true;
+
+            if root.t.status == "error": VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                alignment: center;
+
+                if root.mascot: HorizontalLayout {
+                    alignment: center;
+                    Lamp {
+                        size: 38px;
+                        mood: "oops";
+                        light: root.light;
+                        text-color: root.ink;
+                    }
+                }
+                Text {
+                    text: root.t.error-title;
+                    color: root.ink;
+                    font-size: 14px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.t.error-hint;
+                    color: root.ink;
+                    opacity: 0.72;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: center;
+                    ActionButton {
+                        label: root.t.l-retry;
+                        primary: true;
+                        ink: root.ink;
+                        light: root.light;
+                        clicked => { root.reload(); }
+                    }
+                    ActionButton {
+                        label: root.t.l-open-browser;
+                        ink: root.ink;
+                        light: root.light;
+                        clicked => { root.open-browser(); }
+                    }
+                }
+            }
+
+            if root.t.status != "error": VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                alignment: center;
+
+                if root.mascot: HorizontalLayout {
+                    alignment: center;
+                    Lamp {
+                        size: 38px;
+                        mood: "hmm";
+                        light: root.light;
+                        text-color: root.ink;
+                    }
+                }
+                Text {
+                    text: root.t.loading-hint;
+                    color: root.ink;
+                    opacity: 0.68;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}

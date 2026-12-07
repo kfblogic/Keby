@@ -212,7 +212,8 @@ pub fn tabs(lang: Language) -> ModelRc<RailTab> {
     };
     let convert = crate::convert::rail_tab(lang);
     let claude = crate::claude::rail_tab(lang);
-    ModelRc::new(VecModel::from(vec![music, clipboard, shelf, calendar, weather, notify, timer, convert, claude]))
+    let translate = crate::translate::rail_tab(lang);
+    ModelRc::new(VecModel::from(vec![music, clipboard, shelf, calendar, weather, notify, timer, convert, claude, translate]))
 }
 
 /// Settings > Music > "Detected": what is playing (the hint) and where (the value).
@@ -369,7 +370,7 @@ mod tests {
     #[test]
     fn the_rail_has_the_music_tab_with_its_label() {
         let tabs = tabs(Id);
-        assert_eq!(tabs.row_count(), 9);
+        assert_eq!(tabs.row_count(), 10);
         assert_eq!(tabs.row_data(0).unwrap().label.as_str(), "Musik");
         assert_eq!(tabs.row_data(1).unwrap().label.as_str(), "Clipboard");
         assert_eq!(tabs.row_data(2).unwrap().label.as_str(), "Shelf");
@@ -379,6 +380,7 @@ mod tests {
         assert_eq!(tabs.row_data(6).unwrap().label.as_str(), "Timer");
         assert_eq!(tabs.row_data(7).unwrap().label.as_str(), "Konversi");
         assert_eq!(tabs.row_data(8).unwrap().label.as_str(), "Claude");
+        assert_eq!(tabs.row_data(9).unwrap().label.as_str(), "Terjemah");
     }
 
     #[test]

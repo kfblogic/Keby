@@ -7,6 +7,7 @@ import { ClaudeView } from "claude.slint";
 import { NotifyPillView, NotifyView } from "notify.slint";
 import { ShelfView, DropView } from "shelf.slint";
 import { ConvertView } from "convert.slint";
+import { TranslateView } from "translate.slint";
 
 // The island window never resizes (same rule as the WebView version): it is as big as the
 // largest panel and the pill animates inside it. Sizes and colours come from Rust (island.rs).
@@ -34,6 +35,7 @@ export component IslandWindow inherits Window {
     in property <ShelfView> shelf;
     in property <DropView> drop-view;
     in property <ConvertView> convert;
+    in property <TranslateView> translate;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -99,6 +101,9 @@ export component IslandWindow inherits Window {
     callback convert-remove(int);
     callback convert-reveal(int);
     callback convert-drag(int);
+    callback translate-pick-engine(string);
+    callback translate-reload();
+    callback translate-open-browser();
 
     public function focus-clip-quick() {
         pill-view.focus-clip-quick();
@@ -136,6 +141,7 @@ export component IslandWindow inherits Window {
         shelf: root.shelf;
         drop-view: root.drop-view;
         convert: root.convert;
+        translate: root.translate;
         tabs: root.tabs;
         tab: root.tab;
         settings-label: root.settings-label;
@@ -201,5 +207,8 @@ export component IslandWindow inherits Window {
         convert-remove(id) => { root.convert-remove(id); }
         convert-reveal(id) => { root.convert-reveal(id); }
         convert-drag(id) => { root.convert-drag(id); }
+        translate-pick-engine(e) => { root.translate-pick-engine(e); }
+        translate-reload => { root.translate-reload(); }
+        translate-open-browser => { root.translate-open-browser(); }
     }
 }

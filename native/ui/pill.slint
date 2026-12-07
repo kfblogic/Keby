@@ -7,6 +7,7 @@ import { ClaudeView, ClaudePillRow, ClaudePanel } from "claude.slint";
 import { NotifyPillView, NotifyView, NotifyPillRow, NotifyPanel } from "notify.slint";
 import { ShelfView, DropView, DropPillRow, ShelfPanel } from "shelf.slint";
 import { ConvertView, ConvertPanel } from "convert.slint";
+import { TranslateView, TranslatePanel } from "translate.slint";
 
 // Everything about the pill that Settings can change. Rust builds it in one place (island.rs
 // `pill_style`) for both the island and the preview in Settings.
@@ -290,6 +291,7 @@ export component PillView inherits Rectangle {
     in property <ShelfView> shelf;
     in property <DropView> drop-view;
     in property <ConvertView> convert;
+    in property <TranslateView> translate;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -355,6 +357,9 @@ export component PillView inherits Rectangle {
     callback convert-remove(int);
     callback convert-reveal(int);
     callback convert-drag(int);
+    callback translate-pick-engine(string);
+    callback translate-reload();
+    callback translate-open-browser();
 
     public function focus-clip-quick() {
         clip-panel.focus-quick();
@@ -778,6 +783,19 @@ export component PillView inherits Rectangle {
                 send-answer(id) => { root.claude-send-answer(id); }
                 install-hooks(on) => { root.claude-install-hooks(on); }
                 focus-window => { root.focus-window(); }
+            }
+            if root.tab == 9: TranslatePanel {
+                x: 16px;
+                y: 46px;
+                width: parent.width - 32px;
+                height: parent.height - 46px - 16px;
+                t: root.translate;
+                ink: root.pill.ink;
+                light: root.pill.light;
+                mascot: root.pill.mascot;
+                pick-engine(e) => { root.translate-pick-engine(e); }
+                reload => { root.translate-reload(); }
+                open-browser => { root.translate-open-browser(); }
             }
             // Keby in the corner while a song plays; otherwise at the end of the rail.
             if root.keby-home: Lamp {
