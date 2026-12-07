@@ -19,7 +19,7 @@ use crate::{
     clock,
     db::Db,
     hud::{self, Hud},
-    layout::{lyrics_width, pill_size, shape_radius, shape_size, window_size, Size, FLOAT_TOP},
+    layout::{calendar_size, lyrics_width, pill_size, shape_radius, shape_size, window_size, Size, FLOAT_TOP},
     lyrics::{self, Lyrics, LyricsState},
     media::{self, live_position, Action, CoverUpdate, NowPlaying},
     mode::{next_mode, IslandEvent, IslandMode},
@@ -28,8 +28,9 @@ use crate::{
     palette, settings_window,
     settings::{NotchStyle, Settings, Theme},
     strings::t,
+    tasks::{self, CalendarState, Phase, TasksMsg, TimerEngine, BREAK_MIN, FOCUS_MIN, TAB_CALENDAR, TAB_TIMER, TOAST_MS},
     volume::{self, Volume},
-    HudView, IslandWindow, MusicView, PillStyle, RailTab,
+    CalendarView, HudView, IslandWindow, MusicView, PillStyle, RailTab, TimerView, ToastView,
 };
 
 // Same delays as useIsland.ts: a passing cursor doesn't open it, a brief exit doesn't close it.
@@ -89,12 +90,21 @@ pub fn toggle_island() {
 
 /// What the pill looks like for these settings, in `mode` at scale `k`. The island and the preview
 /// in Settings both draw from this, so they cannot drift apart.
-pub fn pill_style(s: &Settings, mode: IslandMode, k: f64, media: &MediaState, lyrics_open: bool, hud_active: bool) -> PillStyle {
-    // Auto-hide: the resting pill is a thin tab unless a HUD indicator pops it out.
-    let tab = s.auto_hide && mode == IslandMode::Compact && !hud_active;
-    let shape = shape_size(mode, k, tab);
-    let expanded = pill_size(IslandMode::Expanded, k);
-    let extra = if mode == IslandMode::Expanded && lyrics_open { lyrics_width(k) } else { 0.0 };
+pub fn pill_style(
+    s: &Settings,
+    mode: IslandMode,
+    k: f64,
+    media: &MediaState,
+    lyrics_open: bool,
+    hud_active: bool,
+    calendar_open: bool,
+    toast_active: bool,
+) -> PillStyle {
+    // Auto-hide: the resting pill is a thin tab unless a HUD indicator or toast pops it out.
+    let tab = s.auto_hide && mode == IslandMode::Compact && !hud_active && !toast_active;
+    let expanded = if calendar_open { calendar_size(k) } else { pill_size(IslandMode::Expanded, k) };
+    let shape = if mode == IslandMode::Expanded && calendar_open { expanded } else { shape_size(mode, k, tab) };
+    let extra = if mode == IslandMode::Expanded && lyrics_open && !calendar_open { lyrics_width(k) } else { 0.0 };
     let song = media.followed(s);
     PillStyle {
         width: (shape.width + extra) as f32,
@@ -129,8 +139,17 @@ pub struct Stage {
     pub style: PillStyle,
     pub music: MusicView,
     pub hud: HudView,
+    pub toast: ToastView,
+    pub calendar: CalendarView,
+    pub timer: TimerView,
     pub tabs: ModelRc<RailTab>,
     pub settings_label: SharedString,
+}
+
+#[derive(Clone)]
+struct ToastState {
+    icon: &'static str,
+    text: String,
 }
 
 pub struct Island {
@@ -143,6 +162,9 @@ pub struct Island {
     /// "System indicators", for the HUD poller's thread.
     hud_on: Arc<AtomicBool>,
     hud: RefCell<Option<Hud>>,
+    calendar: RefCell<CalendarState>,
+    timer: RefCell<TimerEngine>,
+    toast: RefCell<Option<ToastState>>,
     /// The view open in the panel (a rail tab's id).
     tab: Cell<i32>,
     mode: Cell<IslandMode>,
@@ -151,8 +173,12 @@ pub struct Island {
     /// The scale picked from the monitor's width; used when the setting is "auto".
     auto_k: Cell<f64>,
     asleep: Cell<bool>,
+    hovered: Cell<bool>,
+    peeking: Cell<bool>,
     hover_timer: Timer,
     hud_timer: Timer,
+    toast_timer: Timer,
+    peek_timer: Timer,
     sleep_timer: Timer,
     clock_timer: Timer,
     progress_timer: Timer,
@@ -164,12 +190,17 @@ impl Island {
     /// Creates the island for this thread (the UI thread) and returns the shared hit area.
     pub fn install(ui: &IslandWindow, settings: Settings, db: Option<Arc<Db>>) -> SharedPill {
         let pill = SharedPill::default();
+        let mut cal = CalendarState::default();
+        cal.load(db.as_deref(), settings.language);
         let island = Rc::new(Self {
             ui: ui.as_weak(),
             db,
             media_on: Arc::new(AtomicBool::new(settings.music_enabled)),
             hud_on: Arc::new(AtomicBool::new(settings.hud_enabled)),
             hud: RefCell::default(),
+            calendar: RefCell::new(cal),
+            timer: RefCell::default(),
+            toast: RefCell::default(),
             settings: RefCell::new(settings),
             media: RefCell::default(),
             tab: Cell::new(0),
@@ -177,8 +208,12 @@ impl Island {
             lyrics_open: Cell::new(false),
             auto_k: Cell::new(1.0),
             asleep: Cell::new(false),
+            hovered: Cell::new(false),
+            peeking: Cell::new(false),
             hover_timer: Timer::default(),
             hud_timer: Timer::default(),
+            toast_timer: Timer::default(),
+            peek_timer: Timer::default(),
             sleep_timer: Timer::default(),
             clock_timer: Timer::default(),
             progress_timer: Timer::default(),
@@ -192,6 +227,28 @@ impl Island {
         ui.on_volume_mute_toggled(|| Island::with(|i| i.toggle_mute()));
         ui.on_open_settings(settings_window::open);
         ui.on_music_action(settings_window::open);
+        ui.on_cal_shift_month(|d| Island::with(|i| i.cal_shift_month(d)));
+        ui.on_cal_pick_day(|d| Island::with(|i| i.cal_pick_day(&d)));
+        ui.on_cal_add_task(|title| Island::with(|i| i.cal_add_task(&title)));
+        ui.on_cal_toggle_done(|id, done| Island::with(|i| i.cal_toggle_done(id as i64, done)));
+        ui.on_cal_delete_task(|id| Island::with(|i| i.cal_delete_task(id as i64)));
+        ui.on_cal_toggle_time_picker(|| Island::with(|i| i.cal_toggle_time_picker()));
+        ui.on_cal_close_time_picker(|| Island::with(|i| i.cal_close_time_picker()));
+        ui.on_cal_pick_hour(|h| Island::with(|i| i.cal_pick_hour(&h)));
+        ui.on_cal_pick_minute(|m| Island::with(|i| i.cal_pick_minute(&m)));
+        ui.on_cal_clear_time(|| Island::with(|i| i.cal_clear_time()));
+        ui.on_timer_start_focus(|| Island::with(|i| i.timer_start(Phase::Focus, FOCUS_MIN)));
+        ui.on_timer_start_break(|| Island::with(|i| i.timer_start(Phase::Break, BREAK_MIN)));
+        ui.on_timer_start_custom(|m| Island::with(|i| i.timer_start_custom(&m)));
+        ui.on_timer_custom_minutes(|m| Island::with(|i| i.timer_custom_minutes(&m)));
+        ui.on_timer_pause(|| Island::with(|i| i.timer_pause()));
+        ui.on_timer_resume(|| Island::with(|i| i.timer_resume()));
+        ui.on_timer_stop(|| Island::with(|i| i.timer_stop()));
+        ui.on_focus_window(|| Island::with(|i| {
+            if let Some(ui) = i.ui.upgrade() {
+                tasks::focus_window(ui.window());
+            }
+        }));
         island.tick_clock();
         island.clock_timer.start(TimerMode::Repeated, Duration::from_secs(1), || Island::with(|i| i.tick_clock()));
         island.wake();
@@ -262,10 +319,147 @@ impl Island {
     }
 
     fn tick_clock(&self) {
-        let Some(ui) = self.ui.upgrade() else { return };
         let (n, lang) = (clock::now(), self.settings.borrow().language);
-        ui.set_date(clock::date(lang, n).into());
-        ui.set_time(clock::time(lang, n).into());
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_date(clock::date(lang, n).into());
+            ui.set_time(clock::time(lang, n).into());
+        }
+        let timer_running = self.timer.borrow().run.is_some();
+        let rem_alert = self.calendar.borrow_mut().tick(self.db.as_deref(), lang, n);
+        let timer_alert = self.timer.borrow_mut().tick(tasks::now_ms(), lang);
+        if let Some(a) = rem_alert {
+            self.handle_tasks_msg(TasksMsg::ReminderDue { toast: a.toast, peek_ms: a.peek_ms });
+        } else if let Some(a) = timer_alert {
+            self.handle_tasks_msg(TasksMsg::TimerDone { toast: a.toast, peek_ms: a.peek_ms });
+        } else if timer_running {
+            self.apply();
+        }
+    }
+
+    pub fn handle_tasks_msg(&self, msg: TasksMsg) {
+        tasks::play_alert_sound();
+        match msg {
+            TasksMsg::ReminderDue { toast, peek_ms } => {
+                self.show_toast("bell", toast);
+                self.tab.set(TAB_CALENDAR);
+                self.peek(peek_ms);
+            }
+            TasksMsg::TimerDone { toast, peek_ms } => {
+                self.show_toast("timer", toast);
+                self.tab.set(TAB_TIMER);
+                self.peek(peek_ms);
+            }
+        }
+        self.apply();
+    }
+
+    fn show_toast(&self, icon: &'static str, text: String) {
+        *self.toast.borrow_mut() = Some(ToastState { icon, text });
+        self.wake();
+        self.toast_timer.start(TimerMode::SingleShot, Duration::from_millis(TOAST_MS), || {
+            Island::with(|i| {
+                *i.toast.borrow_mut() = None;
+                i.apply();
+            });
+        });
+    }
+
+    fn peek(&self, peek_ms: u64) {
+        self.peeking.set(true);
+        self.go(IslandMode::Expanded);
+        self.peek_timer.start(TimerMode::SingleShot, Duration::from_millis(peek_ms), || {
+            Island::with(|i| {
+                i.peeking.set(false);
+                if !i.hovered.get() {
+                    i.go(IslandMode::Compact);
+                }
+            });
+        });
+    }
+
+    fn cal_shift_month(&self, delta: i32) {
+        let lang = self.settings.borrow().language;
+        self.calendar.borrow_mut().shift_month(self.db.as_deref(), lang, delta);
+        self.apply();
+    }
+
+    fn cal_pick_day(&self, date: &str) {
+        let lang = self.settings.borrow().language;
+        self.calendar.borrow_mut().pick_day(self.db.as_deref(), lang, date);
+        self.apply();
+    }
+
+    fn cal_add_task(&self, title: &str) {
+        let lang = self.settings.borrow().language;
+        self.calendar.borrow_mut().add_task(self.db.as_deref(), lang, title);
+        self.apply();
+    }
+
+    fn cal_toggle_done(&self, id: i64, done: bool) {
+        let lang = self.settings.borrow().language;
+        self.calendar.borrow_mut().toggle_done(self.db.as_deref(), lang, id, done);
+        self.apply();
+    }
+
+    fn cal_delete_task(&self, id: i64) {
+        let lang = self.settings.borrow().language;
+        self.calendar.borrow_mut().delete_task(self.db.as_deref(), lang, id);
+        self.apply();
+    }
+
+    fn cal_toggle_time_picker(&self) {
+        self.calendar.borrow_mut().toggle_time_picker();
+        self.apply();
+    }
+
+    fn cal_close_time_picker(&self) {
+        self.calendar.borrow_mut().close_time_picker();
+        self.apply();
+    }
+
+    fn cal_pick_hour(&self, hour: &str) {
+        self.calendar.borrow_mut().pick_hour(hour);
+        self.apply();
+    }
+
+    fn cal_pick_minute(&self, minute: &str) {
+        self.calendar.borrow_mut().pick_minute(minute, clock::now().hour);
+        self.apply();
+    }
+
+    fn cal_clear_time(&self) {
+        self.calendar.borrow_mut().clear_time();
+        self.apply();
+    }
+
+    fn timer_start(&self, phase: Phase, minutes: u32) {
+        self.timer.borrow_mut().start(phase, minutes, tasks::now_ms());
+        self.apply();
+    }
+
+    fn timer_start_custom(&self, minutes_text: &str) {
+        self.timer.borrow_mut().start_custom(minutes_text, tasks::now_ms());
+        self.apply();
+    }
+
+    fn timer_custom_minutes(&self, minutes_text: &str) {
+        self.timer.borrow_mut().set_custom_minutes(minutes_text);
+        self.apply();
+    }
+
+    fn timer_pause(&self) {
+        self.timer.borrow_mut().pause(tasks::now_ms());
+        self.apply();
+    }
+
+    fn timer_resume(&self) {
+        self.timer.borrow_mut().resume(tasks::now_ms());
+        self.apply();
+    }
+
+    fn timer_stop(&self) {
+        self.timer.borrow_mut().stop();
+        self.apply();
     }
 
     /// The cursor is at (`x`, `y`) logical px from the window's top-left corner: Keby looks at it.
@@ -289,6 +483,9 @@ impl Island {
         ui.set_pill(stage.style);
         ui.set_music(stage.music);
         ui.set_hud(stage.hud);
+        ui.set_toast(stage.toast);
+        ui.set_calendar(stage.calendar);
+        ui.set_timer(stage.timer);
         ui.set_tabs(stage.tabs);
         ui.set_tab(self.tab.get());
         ui.set_settings_label(stage.settings_label);
@@ -297,8 +494,16 @@ impl Island {
 
     /// The cursor entered or left the pill. Restarting the timer cancels the pending change.
     pub fn hover(self: &Rc<Self>, inside: bool) {
+        self.hovered.set(inside);
+        if inside {
+            self.peeking.set(false);
+            self.peek_timer.stop();
+        }
         let (island, event) = (self.clone(), if inside { IslandEvent::HoverEnter } else { IslandEvent::HoverLeave });
         self.hover_timer.start(TimerMode::SingleShot, if inside { HOVER_OPEN } else { HOVER_CLOSE }, move || {
+            if !inside && island.peeking.get() {
+                return;
+            }
             island.go(next_mode(island.mode.get(), event));
         });
     }
@@ -490,14 +695,23 @@ impl Island {
     /// and the rail.
     pub fn stage(&self, mode: IslandMode) -> Stage {
         let lyrics_open = self.lyrics_box_open();
+        let calendar_open = self.tab.get() == TAB_CALENDAR;
         let s = self.settings.borrow();
         let m = self.media.borrow();
         let hud = self.hud.borrow();
+        let toast = self.toast.borrow();
         let k = self.k();
+        let toast_view = match toast.as_ref() {
+            Some(ts) => ToastView { active: true, icon: ts.icon.into(), text: ts.text.as_str().into() },
+            None => ToastView::default(),
+        };
         Stage {
-            style: pill_style(&s, mode, k, &m, lyrics_open, hud.is_some()),
+            style: pill_style(&s, mode, k, &m, lyrics_open, hud.is_some(), calendar_open, toast.is_some()),
             music: music::view(&s, &m, media::now_ms(), lyrics_open, k),
             hud: hud::view(s.language, hud.as_ref()),
+            toast: toast_view,
+            calendar: self.calendar.borrow().view(s.language),
+            timer: self.timer.borrow().view(s.language, tasks::now_ms()),
             tabs: music::tabs(s.language),
             settings_label: t(s.language, "island.settings").into(),
         }
@@ -558,7 +772,7 @@ mod tests {
     }
 
     fn style(s: &Settings, mode: IslandMode, k: f64) -> PillStyle {
-        pill_style(s, mode, k, &MediaState::default(), false, false)
+        pill_style(s, mode, k, &MediaState::default(), false, false, false, false)
     }
 
     #[test]
@@ -598,7 +812,7 @@ mod tests {
     fn a_playing_song_takes_over_the_pill_and_its_colours() {
         let s = Settings::default();
         let mut m = MediaState::default();
-        assert!(!pill_style(&s, IslandMode::Compact, 1.0, &m, false, false).playing);
+        assert!(!pill_style(&s, IslandMode::Compact, 1.0, &m, false, false, false, false).playing);
         m.now = Some(NowPlaying {
             app: "Spotify".into(),
             title: "t".into(),
@@ -614,21 +828,25 @@ mod tests {
             track_key: "k".into(),
         });
         m.song = Some(palette::Song { tint: [200, 50, 50], pair: Some(([80, 20, 20], [20, 20, 80])) });
-        let st = pill_style(&s, IslandMode::Compact, 1.0, &m, false, false);
+        let st = pill_style(&s, IslandMode::Compact, 1.0, &m, false, false, false, false);
         assert!(st.playing);
         // The lamp's light is the song's, lifted: (236, 121, 121).
         assert_eq!(st.light, Color::from_rgb_u8(236, 121, 121));
         // Not following: the preset's light, though the song still plays.
-        let own = pill_style(&Settings { color_follow_music: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false, false);
+        let own = pill_style(&Settings { color_follow_music: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false, false, false, false);
         assert!(own.playing && own.light != st.light);
         // The feature off: nothing plays as far as the pill is concerned.
-        assert!(!pill_style(&Settings { music_enabled: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false, false).playing);
+        assert!(!pill_style(&Settings { music_enabled: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false, false, false, false).playing);
         // Open lyrics widens only the expanded panel.
-        let wide = pill_style(&s, IslandMode::Expanded, 1.0, &m, true, false);
+        let wide = pill_style(&s, IslandMode::Expanded, 1.0, &m, true, false, false, false);
         assert_eq!((wide.width, wide.panel_width), (740.0, 740.0));
-        // A HUD pops an auto-hidden resting pill back out.
+        // Calendar tab uses the larger 620x416 panel size.
+        let cal = pill_style(&s, IslandMode::Expanded, 1.0, &m, false, false, true, false);
+        assert_eq!((cal.width, cal.height, cal.panel_width, cal.panel_height), (620.0, 416.0, 620.0, 416.0));
+        // A HUD or toast pops an auto-hidden resting pill back out.
         let hidden = Settings { auto_hide: true, ..s };
-        assert!(pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, false).tab);
-        assert!(!pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, true).tab);
+        assert!(pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, false, false, false).tab);
+        assert!(!pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, true, false, false).tab);
+        assert!(!pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, false, false, true).tab);
     }
 }

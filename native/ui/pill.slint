@@ -1,5 +1,6 @@
 import { Lamp } from "lamp.slint";
 import { MusicView, RailTab, NowPlayingRow, MusicPanel, Rail } from "music.slint";
+import { CalendarView, TimerView, CalendarPanel, TimerPanel, TimerPillRow } from "calendar.slint";
 
 // Everything about the pill that Settings can change. Rust builds it in one place (island.rs
 // `pill_style`) for both the island and the preview in Settings.
@@ -47,6 +48,60 @@ export struct HudView {
     sub: string,
     level: float,
     percent: string,
+}
+
+export struct ToastView {
+    active: bool,
+    // "bell", "timer"
+    icon: string,
+    text: string,
+}
+
+component ToastRow inherits Rectangle {
+    in property <ToastView> toast;
+    in property <color> ink;
+    in property <color> light;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+
+        Rectangle {
+            width: 24px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: root.light.with-alpha(0.2);
+                Path {
+                    x: 5px;
+                    y: 5px;
+                    width: 14px;
+                    height: 14px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: root.toast.icon == "timer"
+                        ? "M12 8.5v4l2.5 1.5M19.5 12.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0zM9.5 2.5h5"
+                        : "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0";
+                    stroke: root.light;
+                    stroke-width: 2.2px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.toast.text;
+            color: root.ink;
+            font-size: 13px;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
 }
 
 component HudIcon inherits Rectangle {
@@ -203,6 +258,9 @@ export component PillView inherits Rectangle {
     in property <length> ear: 10px;
     in property <MusicView> music;
     in property <HudView> hud;
+    in property <ToastView> toast;
+    in property <CalendarView> calendar;
+    in property <TimerView> timer;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -213,6 +271,24 @@ export component PillView inherits Rectangle {
     callback toggle-lyrics();
     callback volume-changed(float);
     callback volume-mute-toggled();
+    callback cal-shift-month(int);
+    callback cal-pick-day(string);
+    callback cal-add-task(string);
+    callback cal-toggle-done(int, bool);
+    callback cal-delete-task(int);
+    callback cal-toggle-time-picker();
+    callback cal-close-time-picker();
+    callback cal-pick-hour(string);
+    callback cal-pick-minute(string);
+    callback cal-clear-time();
+    callback timer-start-focus();
+    callback timer-start-break();
+    callback timer-start-custom(string);
+    callback timer-custom-minutes(string);
+    callback timer-pause();
+    callback timer-resume();
+    callback timer-stop();
+    callback focus-window();
 
     // Keby sits in the Music view's corner while a song plays (moves to the rail when lyrics are open so he doesn't cover text).
     property <bool> keby-home: root.pill.mascot && root.tab == 0 && root.music.state == "playing" && !(root.music.lyrics-enabled && root.music.lyrics-open);
@@ -283,11 +359,11 @@ export component PillView inherits Rectangle {
         }
         // The pool of light from Keby (V2). A circle, not the CSS ellipse, and it does not breathe.
         Rectangle {
-            x: (root.pill.playing ? root.pill.head-width - 34px : 34px) - 70px;
+            x: ((root.pill.playing || root.timer.pill-active) ? root.pill.head-width - 34px : 34px) - 70px;
             y: 22px - 70px;
             width: 140px;
             height: 140px;
-            opacity: (root.pill.expanded || root.pill.tab || !root.pill.mascot) ? 0 : 1;
+            opacity: (root.pill.expanded || root.pill.tab || !root.pill.mascot || root.hud.active || root.toast.active) ? 0 : 1;
             animate opacity { duration: 160ms; }
             background: @radial-gradient(circle, root.pill.light.with-alpha(0.29) 0%, root.pill.light.with-alpha(0) 70%);
         }
@@ -298,7 +374,7 @@ export component PillView inherits Rectangle {
             y: 0px;
             width: parent.width;
             height: root.pill.head-height;
-            opacity: (root.pill.expanded || root.pill.tab || root.pill.playing || root.hud.active) ? 0 : 1;
+            opacity: (root.pill.expanded || root.pill.tab || root.pill.playing || root.hud.active || root.toast.active || root.timer.pill-active) ? 0 : 1;
             animate opacity { duration: 140ms; delay: 80ms; }
 
             HorizontalLayout {
@@ -354,17 +430,49 @@ export component PillView inherits Rectangle {
             y: 0px;
             width: root.pill.head-width;
             height: root.pill.head-height;
-            opacity: (root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active) ? 1 : 0;
+            opacity: (root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.timer.pill-active) ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 140ms; delay: 80ms; }
             music: root.music;
             ink: root.pill.ink;
             light: root.pill.light;
-            moving: root.pill.anim > 0ms && root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active;
+            moving: root.pill.anim > 0ms && root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.timer.pill-active;
             mascot: root.pill.mascot;
             mood: root.mood;
             look-x: root.look-x;
             look-y: root.look-y;
+        }
+
+        // Timer countdown in the compact pill (takes priority over Now Playing).
+        TimerPillRow {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: root.pill.head-width;
+            height: root.pill.head-height;
+            opacity: (root.timer.pill-active && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active) ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 140ms; delay: 80ms; }
+            timer: root.timer;
+            ink: root.pill.ink;
+            light: root.pill.light;
+            mascot: root.pill.mascot;
+            mood: root.mood;
+            look-x: root.look-x;
+            look-y: root.look-y;
+        }
+
+        // Transient toast (reminder / timer completion).
+        ToastRow {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: root.pill.head-width;
+            height: root.pill.head-height;
+            opacity: (root.toast.active && !root.pill.expanded && !root.pill.tab && !root.hud.active) ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 120ms; }
+            toast: root.toast;
+            ink: root.pill.ink;
+            light: root.pill.light;
         }
 
         // System indicator HUD (volume, brightness, Caps Lock, Bluetooth, Wi-Fi).
@@ -393,7 +501,7 @@ export component PillView inherits Rectangle {
             visible: self.opacity > 0;
             animate opacity { duration: 160ms; }
 
-            MusicPanel {
+            if root.tab == 0: MusicPanel {
                 x: 16px;
                 y: 46px;
                 width: parent.width - 32px;
@@ -410,6 +518,44 @@ export component PillView inherits Rectangle {
                 toggle-lyrics => { root.toggle-lyrics(); }
                 volume-changed(v) => { root.volume-changed(v); }
                 volume-mute-toggled => { root.volume-mute-toggled(); }
+            }
+            if root.tab == 3: CalendarPanel {
+                x: 16px;
+                y: 46px;
+                width: parent.width - 32px;
+                height: parent.height - 46px - 16px;
+                c: root.calendar;
+                ink: root.pill.ink;
+                light: root.pill.light;
+                on-light: root.pill.on-light;
+                shift-month(d) => { root.cal-shift-month(d); }
+                pick-day(d) => { root.cal-pick-day(d); }
+                add-task(t) => { root.cal-add-task(t); }
+                toggle-done(id, done) => { root.cal-toggle-done(id, done); }
+                delete-task(id) => { root.cal-delete-task(id); }
+                toggle-time-picker => { root.cal-toggle-time-picker(); }
+                close-time-picker => { root.cal-close-time-picker(); }
+                pick-hour(h) => { root.cal-pick-hour(h); }
+                pick-minute(m) => { root.cal-pick-minute(m); }
+                clear-time => { root.cal-clear-time(); }
+                focus-window => { root.focus-window(); }
+            }
+            if root.tab == 6: TimerPanel {
+                x: 16px;
+                y: 46px;
+                width: parent.width - 32px;
+                height: parent.height - 46px - 16px;
+                t: root.timer;
+                ink: root.pill.ink;
+                light: root.pill.light;
+                start-focus => { root.timer-start-focus(); }
+                start-break => { root.timer-start-break(); }
+                start-custom(m) => { root.timer-start-custom(m); }
+                custom-minutes-changed(m) => { root.timer-custom-minutes(m); }
+                pause => { root.timer-pause(); }
+                resume => { root.timer-resume(); }
+                stop => { root.timer-stop(); }
+                focus-window => { root.focus-window(); }
             }
             // Keby in the corner while a song plays; otherwise at the end of the rail.
             if root.keby-home: Lamp {

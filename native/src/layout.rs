@@ -27,6 +27,10 @@ pub fn lyrics_width(k: f64) -> f64 {
     (LYRICS * k).round()
 }
 
+pub fn calendar_size(k: f64) -> Size {
+    Size { width: (CALENDAR.width * k).round(), height: (CALENDAR.height * k).round() }
+}
+
 /// The window is always big enough for the largest panel at the largest scale.
 pub fn window_size() -> Size {
     Size {

@@ -1,5 +1,6 @@
-import { PillView, PillStyle, HudView } from "pill.slint";
+import { PillView, PillStyle, HudView, ToastView } from "pill.slint";
 import { MusicView, RailTab } from "music.slint";
+import { CalendarView, TimerView } from "calendar.slint";
 
 // The island window never resizes (same rule as the WebView version): it is as big as the
 // largest panel and the pill animates inside it. Sizes and colours come from Rust (island.rs).
@@ -14,6 +15,9 @@ export component IslandWindow inherits Window {
     in property <float> look-y: 0;
     in property <MusicView> music;
     in property <HudView> hud;
+    in property <ToastView> toast;
+    in property <CalendarView> calendar;
+    in property <TimerView> timer;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -24,6 +28,24 @@ export component IslandWindow inherits Window {
     callback toggle-lyrics();
     callback volume-changed(float);
     callback volume-mute-toggled();
+    callback cal-shift-month(int);
+    callback cal-pick-day(string);
+    callback cal-add-task(string);
+    callback cal-toggle-done(int, bool);
+    callback cal-delete-task(int);
+    callback cal-toggle-time-picker();
+    callback cal-close-time-picker();
+    callback cal-pick-hour(string);
+    callback cal-pick-minute(string);
+    callback cal-clear-time();
+    callback timer-start-focus();
+    callback timer-start-break();
+    callback timer-start-custom(string);
+    callback timer-custom-minutes(string);
+    callback timer-pause();
+    callback timer-resume();
+    callback timer-stop();
+    callback focus-window();
 
     title: "Keby Island";
     default-font-family: "Segoe UI";
@@ -44,6 +66,9 @@ export component IslandWindow inherits Window {
         look-y: root.look-y;
         music: root.music;
         hud: root.hud;
+        toast: root.toast;
+        calendar: root.calendar;
+        timer: root.timer;
         tabs: root.tabs;
         tab: root.tab;
         settings-label: root.settings-label;
@@ -54,5 +79,23 @@ export component IslandWindow inherits Window {
         toggle-lyrics => { root.toggle-lyrics(); }
         volume-changed(v) => { root.volume-changed(v); }
         volume-mute-toggled => { root.volume-mute-toggled(); }
+        cal-shift-month(d) => { root.cal-shift-month(d); }
+        cal-pick-day(d) => { root.cal-pick-day(d); }
+        cal-add-task(t) => { root.cal-add-task(t); }
+        cal-toggle-done(id, done) => { root.cal-toggle-done(id, done); }
+        cal-delete-task(id) => { root.cal-delete-task(id); }
+        cal-toggle-time-picker => { root.cal-toggle-time-picker(); }
+        cal-close-time-picker => { root.cal-close-time-picker(); }
+        cal-pick-hour(h) => { root.cal-pick-hour(h); }
+        cal-pick-minute(m) => { root.cal-pick-minute(m); }
+        cal-clear-time => { root.cal-clear-time(); }
+        timer-start-focus => { root.timer-start-focus(); }
+        timer-start-break => { root.timer-start-break(); }
+        timer-start-custom(m) => { root.timer-start-custom(m); }
+        timer-custom-minutes(m) => { root.timer-custom-minutes(m); }
+        timer-pause => { root.timer-pause(); }
+        timer-resume => { root.timer-resume(); }
+        timer-stop => { root.timer-stop(); }
+        focus-window => { root.focus-window(); }
     }
 }

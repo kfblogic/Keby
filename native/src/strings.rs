@@ -229,6 +229,36 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
         "lyrics.errTimeout" => ("lyrics service didn't answer in time", "layanan lirik nggak merespons"),
         "lyrics.errNet" => ("no internet connection", "nggak ada koneksi internet"),
         "lyrics.errService" => ("lyrics service error", "layanan lirik error"),
+        // Calendar + Tasks + Timer (Feature 9)
+        "island.tab.calendar" => ("Calendar", "Kalender"),
+        "island.tab.timer" => ("Timer", "Timer"),
+        "cal.prev" => ("Previous month", "Bulan sebelumnya"),
+        "cal.next" => ("Next month", "Bulan berikutnya"),
+        "cal.empty" => ("No tasks yet for this day", "Belum ada task buat hari ini"),
+        "cal.add" => ("Add task…", "Tambah task…"),
+        "cal.time" => ("Remind at", "Ingatkan jam"),
+        "cal.timeClear" => ("Clear", "Hapus"),
+        "cal.timeDone" => ("Done", "Selesai"),
+        "cal.hour" => ("Hour", "Jam"),
+        "cal.minute" => ("Minute", "Menit"),
+        "cal.errEmpty" => ("Write a task title first.", "Tulis judul task dulu ya."),
+        "cal.errNotFound" => ("That task wasn't found.", "Task-nya nggak ketemu."),
+        "cal.errInvalid" => ("Invalid date or time.", "Tanggal atau jam nggak valid."),
+        "clip.delete" => ("Delete", "Hapus"),
+        "toast.taskDue" => ("Reminder: {title}", "Pengingat: {title}"),
+        "toast.tasksDue" => ("{n} tasks due now", "{n} task waktunya sekarang"),
+        "timer.focus" => ("Focus", "Fokus"),
+        "timer.break" => ("Break", "Istirahat"),
+        "timer.custom" => ("Timer", "Timer"),
+        "timer.preset" => ("{label} {n} min", "{label} {n} mnt"),
+        "timer.minutes" => ("min", "mnt"),
+        "timer.start" => ("Start", "Mulai"),
+        "timer.pause" => ("Pause", "Jeda"),
+        "timer.resume" => ("Resume", "Lanjut"),
+        "timer.stop" => ("Stop", "Berhenti"),
+        "timer.focusDone" => ("Focus done, time for a break", "Fokus selesai, waktunya istirahat"),
+        "timer.breakDone" => ("Break's over", "Istirahat selesai"),
+        "timer.customDone" => ("Time's up", "Waktu habis"),
         _ => return None,
     })
 }
@@ -272,10 +302,16 @@ mod tests {
             "set.hudHint", "music.volume", "music.mute", "music.unmute", "music.noAudio",
             "hud.capsOn", "hud.capsOff", "hud.btOn", "hud.btOff", "hud.btConnected", "hud.btDisconnected",
             "hud.wifiOn", "hud.wifiOff", "hud.wifiConnectedTo", "hud.wifiConnected", "hud.wifiDisconnected",
+            "island.tab.calendar", "island.tab.timer", "cal.prev", "cal.next", "cal.empty", "cal.add",
+            "cal.time", "cal.timeClear", "cal.timeDone", "cal.hour", "cal.minute", "cal.errEmpty",
+            "cal.errNotFound", "cal.errInvalid", "clip.delete", "toast.taskDue", "toast.tasksDue",
+            "timer.focus", "timer.break", "timer.custom", "timer.preset", "timer.minutes",
+            "timer.start", "timer.pause", "timer.resume", "timer.stop",
+            "timer.focusDone", "timer.breakDone", "timer.customDone",
         ] {
             let (en, id) = pair(key).unwrap();
             assert!(!en.is_empty() && !id.is_empty(), "{key}");
-            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}"] {
+            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}"] {
                 assert_eq!(en.contains(ph), id.contains(ph), "{key} {ph}");
             }
         }

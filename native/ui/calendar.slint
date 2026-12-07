@@ -1,0 +1,967 @@
+// Calendar + Tasks and Pomodoro / Countdown Timer views, V2 look.
+// Port of src/calendar/Calendar.tsx, src/calendar/TimePicker.tsx, and src/timer/Timer.tsx.
+import { Lamp } from "lamp.slint";
+
+export struct CalendarDay {
+    date: string,
+    day: int,
+    in-month: bool,
+    is-today: bool,
+    is-selected: bool,
+    has-tasks: bool,
+    has-open: bool,
+}
+
+export struct TaskItem {
+    id: int,
+    title: string,
+    done: bool,
+    time: string,
+}
+
+export struct CalendarView {
+    month-heading: string,
+    day-heading: string,
+    weekdays: [string],
+    days: [CalendarDay],
+    tasks: [TaskItem],
+    has-tasks: bool,
+    progress: string,
+    error: string,
+    time: string,
+    picking-time: bool,
+    picked-hour: string,
+    picked-minute: string,
+    hours: [string],
+    minutes: [string],
+    clear-seq: int,
+    l-prev: string,
+    l-next: string,
+    l-empty: string,
+    l-add: string,
+    l-time: string,
+    l-time-clear: string,
+    l-time-done: string,
+    l-hour: string,
+    l-minute: string,
+    l-delete: string,
+}
+
+export struct TimerView {
+    running: bool,
+    paused: bool,
+    pill-active: bool,
+    phase-label: string,
+    countdown: string,
+    progress: float,
+    done-message: string,
+    highlight-break: bool,
+    custom-valid: bool,
+    l-focus-preset: string,
+    l-break-preset: string,
+    l-minutes: string,
+    l-start: string,
+    l-pause: string,
+    l-resume: string,
+    l-stop: string,
+}
+
+component NavArrow inherits Rectangle {
+    in property <bool> back;
+    in property <string> label;
+    in property <color> ink;
+    callback clicked();
+
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: area.has-hover ? root.ink.with-alpha(0.15) : transparent;
+    opacity: area.has-hover ? 1 : 0.6;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.back ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6";
+        stroke: root.ink;
+        stroke-width: 2.2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component BellIcon inherits Path {
+    in property <color> ink;
+    width: 14px;
+    height: 14px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0";
+    stroke: root.ink;
+    stroke-width: 2px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+component TimeColumn inherits Rectangle {
+    in property <string> label;
+    in property <[string]> options;
+    in property <string> selected;
+    in property <color> ink;
+    in property <color> light;
+    callback picked(string);
+
+    VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: root.label;
+            color: root.ink;
+            opacity: 0.6;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+        list := Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            VerticalLayout {
+                width: list.width;
+                spacing: 2px;
+                alignment: start;
+                for opt in root.options: Rectangle {
+                    height: 28px;
+                    border-radius: 14px;
+                    background: opt == root.selected
+                        ? root.light.with-alpha(0.25)
+                        : (opt-area.has-hover ? root.ink.with-alpha(0.1) : transparent);
+                    accessible-role: button;
+                    accessible-label: opt;
+                    accessible-action-default => { root.picked(opt); }
+
+                    Text {
+                        text: opt;
+                        color: opt == root.selected ? root.light : root.ink;
+                        font-size: 13px;
+                        font-weight: opt == root.selected ? 600 : 400;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    opt-area := TouchArea {
+                        clicked => { root.picked(opt); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Inline Hour / Minute picker inside the Calendar panel (no popup window, so hovering it never
+// counts as leaving the island).
+component InlineTimePicker inherits Rectangle {
+    in property <CalendarView> c;
+    in property <color> ink;
+    in property <color> light;
+    callback pick-hour(string);
+    callback pick-minute(string);
+    callback clear-time();
+    callback close-picker();
+
+    VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+            TimeColumn {
+                horizontal-stretch: 1;
+                label: root.c.l-hour;
+                options: root.c.hours;
+                selected: root.c.picked-hour;
+                ink: root.ink;
+                light: root.light;
+                picked(h) => { root.pick-hour(h); }
+            }
+            TimeColumn {
+                horizontal-stretch: 1;
+                label: root.c.l-minute;
+                options: root.c.minutes;
+                selected: root.c.picked-minute;
+                ink: root.ink;
+                light: root.light;
+                picked(m) => { root.pick-minute(m); }
+            }
+        }
+        HorizontalLayout {
+            height: 28px;
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 14px;
+                background: (clear-area.has-hover && root.c.time != "")
+                    ? root.ink.with-alpha(0.15)
+                    : root.ink.with-alpha(0.1);
+                opacity: root.c.time != "" ? 1 : 0.4;
+                accessible-role: button;
+                accessible-label: root.c.l-time-clear;
+                accessible-action-default => {
+                    if (root.c.time != "") {
+                        root.clear-time();
+                    }
+                }
+                Text {
+                    text: root.c.l-time-clear;
+                    color: root.ink;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                clear-area := TouchArea {
+                    enabled: root.c.time != "";
+                    clicked => { root.clear-time(); }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 14px;
+                background: done-area.has-hover ? root.light.with-alpha(0.35) : root.light.with-alpha(0.25);
+                accessible-role: button;
+                accessible-label: root.c.l-time-done;
+                accessible-action-default => { root.close-picker(); }
+                Text {
+                    text: root.c.l-time-done;
+                    color: root.ink;
+                    font-size: 12px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                done-area := TouchArea {
+                    clicked => { root.close-picker(); }
+                }
+            }
+        }
+    }
+}
+
+// Month grid on the left, chosen day's tasks and inline add/reminder controls on the right.
+export component CalendarPanel inherits Rectangle {
+    in property <CalendarView> c;
+    in property <color> ink;
+    in property <color> light;
+    in property <color> on-light;
+    callback shift-month(int);
+    callback pick-day(string);
+    callback add-task(string);
+    callback toggle-done(int, bool);
+    callback delete-task(int);
+    callback toggle-time-picker();
+    callback close-time-picker();
+    callback pick-hour(string);
+    callback pick-minute(string);
+    callback clear-time();
+    callback focus-window();
+
+    property <int> clear-seq: root.c.clear-seq;
+    changed clear-seq => {
+        draft-input.text = "";
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        // Left: Month calendar
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+
+            HorizontalLayout {
+                height: 26px;
+                spacing: 4px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.c.month-heading;
+                    color: root.ink;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                NavArrow {
+                    back: true;
+                    label: root.c.l-prev;
+                    ink: root.ink;
+                    clicked => { root.shift-month(-1); }
+                }
+                NavArrow {
+                    back: false;
+                    label: root.c.l-next;
+                    ink: root.ink;
+                    clicked => { root.shift-month(1); }
+                }
+            }
+
+            HorizontalLayout {
+                height: 20px;
+                for wd in root.c.weekdays: Text {
+                    horizontal-stretch: 1;
+                    text: wd;
+                    color: root.ink;
+                    opacity: 0.5;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                for d[idx] in root.c.days: Rectangle {
+                    x: Math.mod(idx, 7) * (parent.width / 7);
+                    y: Math.floor(idx / 7) * (parent.height / 6);
+                    width: parent.width / 7;
+                    height: parent.height / 6;
+
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: min(parent.width - 2px, parent.height - 2px);
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        background: d.is-selected
+                            ? root.light.with-alpha(0.25)
+                            : (day-area.has-hover ? root.ink.with-alpha(0.1) : transparent);
+                        accessible-role: button;
+                        accessible-label: d.date;
+                        accessible-action-default => { root.pick-day(d.date); }
+
+                        Text {
+                            text: d.day;
+                            color: (d.is-selected || d.is-today) ? root.light : root.ink;
+                            font-size: 14px;
+                            font-weight: (d.is-selected || d.is-today) ? 600 : 400;
+                            opacity: (!d.in-month && !d.is-selected) ? 0.3 : 1;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        if d.has-tasks: Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            y: parent.height - 6px;
+                            width: 4px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: d.has-open ? root.light : root.ink.with-alpha(0.4);
+                        }
+                        day-area := TouchArea {
+                            clicked => { root.pick-day(d.date); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right: Day tasks & inline form
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 6px;
+
+            HorizontalLayout {
+                height: 24px;
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.c.day-heading;
+                    color: root.ink;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.c.has-tasks: Text {
+                    text: root.c.progress;
+                    color: root.ink;
+                    opacity: 0.6;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+
+            if root.c.error != "": Text {
+                text: root.c.error;
+                color: #f87171;
+                font-size: 12px;
+                overflow: elide;
+            }
+
+            if root.c.picking-time: InlineTimePicker {
+                vertical-stretch: 1;
+                c: root.c;
+                ink: root.ink;
+                light: root.light;
+                pick-hour(h) => { root.pick-hour(h); }
+                pick-minute(m) => { root.pick-minute(m); }
+                clear-time => { root.clear-time(); }
+                close-picker => { root.close-time-picker(); }
+            }
+
+            if !root.c.picking-time && !root.c.has-tasks: Rectangle {
+                vertical-stretch: 1;
+                border-radius: 16px;
+                border-width: 1px;
+                border-color: root.ink.with-alpha(0.15);
+                Text {
+                    width: parent.width - 24px;
+                    x: 12px;
+                    text: root.c.l-empty;
+                    color: root.ink;
+                    opacity: 0.6;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            if !root.c.picking-time && root.c.has-tasks: task-list := Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+                VerticalLayout {
+                    width: task-list.width;
+                    spacing: 2px;
+                    alignment: start;
+                    for task in root.c.tasks: Rectangle {
+                        min-height: max(30px, title-measure.preferred-height + 10px);
+                        border-radius: 8px;
+                        background: (row-area.has-hover || del-area.has-hover) ? root.ink.with-alpha(0.1) : transparent;
+
+                        title-measure := Text {
+                            visible: false;
+                            width: max(40px, parent.width - 60px - (task.time != "" ? 56px : 0px));
+                            text: task.title;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+
+                        row-area := TouchArea {
+                            clicked => { root.toggle-done(task.id, !task.done); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 4px;
+                            padding-top: 5px;
+                            padding-bottom: 5px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            // Checkbox
+                            Rectangle {
+                                width: 16px;
+                                Rectangle {
+                                    y: 2px;
+                                    width: 16px;
+                                    height: 16px;
+                                    border-radius: 8px;
+                                    border-width: task.done ? 0px : 1.5px;
+                                    border-color: root.ink.with-alpha(0.4);
+                                    background: task.done ? root.light : transparent;
+                                    if task.done: Path {
+                                        x: 3px;
+                                        y: 3px;
+                                        width: 10px;
+                                        height: 10px;
+                                        viewbox-width: 24;
+                                        viewbox-height: 24;
+                                        commands: "M5 12.5l4.5 4.5L19 7.5";
+                                        stroke: root.on-light;
+                                        stroke-width: 3px;
+                                        stroke-line-cap: round;
+                                        stroke-line-join: round;
+                                    }
+                                }
+                            }
+
+                            if task.time != "": HorizontalLayout {
+                                spacing: 4px;
+                                Rectangle {
+                                    width: 13px;
+                                    BellIcon {
+                                        y: 3px;
+                                        width: 13px;
+                                        height: 13px;
+                                        ink: root.light;
+                                    }
+                                }
+                                Text {
+                                    text: task.time;
+                                    color: root.light;
+                                    font-size: 13px;
+                                    vertical-alignment: top;
+                                }
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: task.title;
+                                color: root.ink;
+                                opacity: task.done ? 0.45 : 1;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+
+                            // Delete button
+                            Rectangle {
+                                width: 20px;
+                                height: 20px;
+                                border-radius: 10px;
+                                background: del-area.has-hover ? root.ink.with-alpha(0.15) : transparent;
+                                opacity: del-area.has-hover ? 1 : (row-area.has-hover ? 0.6 : 0);
+                                accessible-role: button;
+                                accessible-label: root.c.l-delete;
+                                accessible-action-default => { root.delete-task(task.id); }
+
+                                Path {
+                                    x: 4px;
+                                    y: 4px;
+                                    width: 12px;
+                                    height: 12px;
+                                    viewbox-width: 24;
+                                    viewbox-height: 24;
+                                    commands: "M6 6l12 12M18 6L6 18";
+                                    stroke: root.ink;
+                                    stroke-width: 2.2px;
+                                    stroke-line-cap: round;
+                                }
+                                del-area := TouchArea {
+                                    clicked => { root.delete-task(task.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Add-task pill input
+            Rectangle {
+                height: 32px;
+                border-radius: 16px;
+                background: draft-input.has-focus ? root.ink.with-alpha(0.15) : root.ink.with-alpha(0.1);
+
+                TouchArea {
+                    clicked => {
+                        draft-input.focus();
+                        root.focus-window();
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 4px;
+                    spacing: 4px;
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        draft-input := TextInput {
+                            width: parent.width;
+                            height: parent.height;
+                            color: root.ink;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            single-line: true;
+                            changed has-focus => {
+                                if (self.has-focus) {
+                                    root.focus-window();
+                                }
+                            }
+                            key-pressed(e) => {
+                                if (e.text == Key.Escape && self.text != "") {
+                                    self.text = "";
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            accepted => {
+                                if (self.text != "") {
+                                    root.add-task(self.text);
+                                }
+                            }
+                        }
+                        if draft-input.text == "": Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: root.c.l-add;
+                            color: root.ink;
+                            opacity: 0.6;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 12px;
+                        background: (add-area.has-hover && draft-input.text != "") ? root.ink.with-alpha(0.15) : transparent;
+                        opacity: draft-input.text != "" ? 1 : 0.3;
+                        accessible-role: button;
+                        accessible-label: root.c.l-add;
+                        accessible-action-default => {
+                            if (draft-input.text != "") {
+                                root.add-task(draft-input.text);
+                            }
+                        }
+
+                        Path {
+                            x: 5px;
+                            y: 5px;
+                            width: 14px;
+                            height: 14px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            commands: "M12 5v14M5 12h14";
+                            stroke: root.light;
+                            stroke-width: 2.4px;
+                            stroke-line-cap: round;
+                        }
+                        add-area := TouchArea {
+                            enabled: draft-input.text != "";
+                            clicked => { root.add-task(draft-input.text); }
+                        }
+                    }
+                }
+            }
+
+            // Reminder time selector toggle
+            Rectangle {
+                height: 32px;
+                border-radius: 16px;
+                background: time-area.has-hover ? root.ink.with-alpha(0.15) : root.ink.with-alpha(0.1);
+                accessible-role: button;
+                accessible-label: root.c.l-time;
+                accessible-action-default => { root.toggle-time-picker(); }
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 14px;
+                        BellIcon {
+                            y: (parent.height - self.height) / 2;
+                            ink: root.ink;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.c.l-time;
+                        color: root.ink;
+                        opacity: 0.75;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.c.time != "" ? root.c.time : "--:--";
+                        color: root.c.time != "" ? root.light : root.ink;
+                        opacity: root.c.time != "" ? 1 : 0.5;
+                        font-size: 13px;
+                        font-weight: root.c.time != "" ? 600 : 400;
+                        vertical-alignment: center;
+                    }
+                }
+                time-area := TouchArea {
+                    clicked => { root.toggle-time-picker(); }
+                }
+            }
+        }
+    }
+}
+
+component TimerPillButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    in property <color> ink;
+    in property <color> light;
+    callback clicked();
+
+    height: 30px;
+    border-radius: 15px;
+    background: root.primary
+        ? (btn-area.has-hover && root.enabled ? root.light.with-alpha(0.35) : root.light.with-alpha(0.25))
+        : (btn-area.has-hover && root.enabled ? root.ink.with-alpha(0.15) : root.ink.with-alpha(0.1));
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.label;
+            color: root.ink;
+            font-size: 12px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    btn-area := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Pomodoro / countdown timer view inside the expanded panel.
+export component TimerPanel inherits Rectangle {
+    in property <TimerView> t;
+    in property <color> ink;
+    in property <color> light;
+    callback start-focus();
+    callback start-break();
+    callback start-custom(string);
+    callback custom-minutes-changed(string);
+    callback pause();
+    callback resume();
+    callback stop();
+    callback focus-window();
+
+    if root.t.running: VerticalLayout {
+        alignment: center;
+        spacing: 10px;
+
+        Text {
+            text: root.t.phase-label;
+            color: root.ink;
+            opacity: 0.6;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.t.countdown;
+            color: root.ink;
+            opacity: root.t.paused ? 0.5 : 1;
+            font-size: 36px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Rectangle {
+            height: 4px;
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                width: min(192px, parent.width);
+                height: 4px;
+                border-radius: 2px;
+                background: root.ink.with-alpha(0.12);
+                clip: true;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width * clamp(root.t.progress, 0, 1);
+                    height: parent.height;
+                    border-radius: 2px;
+                    background: root.light;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding-top: 4px;
+            if !root.t.paused: TimerPillButton {
+                label: root.t.l-pause;
+                primary: true;
+                ink: root.ink;
+                light: root.light;
+                clicked => { root.pause(); }
+            }
+            if root.t.paused: TimerPillButton {
+                label: root.t.l-resume;
+                primary: true;
+                ink: root.ink;
+                light: root.light;
+                clicked => { root.resume(); }
+            }
+            TimerPillButton {
+                label: root.t.l-stop;
+                primary: false;
+                ink: root.ink;
+                light: root.light;
+                clicked => { root.stop(); }
+            }
+        }
+    }
+
+    if !root.t.running: VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+
+        if root.t.done-message != "": Text {
+            text: root.t.done-message;
+            color: root.ink;
+            font-size: 14px;
+            font-weight: 500;
+            horizontal-alignment: center;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            TimerPillButton {
+                label: root.t.l-focus-preset;
+                primary: !root.t.highlight-break;
+                ink: root.ink;
+                light: root.light;
+                clicked => { root.start-focus(); }
+            }
+            TimerPillButton {
+                label: root.t.l-break-preset;
+                primary: root.t.highlight-break;
+                ink: root.ink;
+                light: root.light;
+                clicked => { root.start-break(); }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Rectangle {
+                height: 30px;
+                border-radius: 15px;
+                background: min-input.has-focus ? root.ink.with-alpha(0.15) : root.ink.with-alpha(0.1);
+
+                TouchArea {
+                    clicked => {
+                        min-input.focus();
+                        root.focus-window();
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 6px;
+                    min-input := TextInput {
+                        width: 40px;
+                        height: parent.height;
+                        text: "10";
+                        input-type: number;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        color: root.ink;
+                        font-size: 12px;
+                        single-line: true;
+                        changed has-focus => {
+                            if (self.has-focus) {
+                                root.focus-window();
+                            }
+                        }
+                        edited => { root.custom-minutes-changed(self.text); }
+                        accepted => {
+                            if (root.t.custom-valid) {
+                                root.start-custom(self.text);
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.t.l-minutes;
+                        color: root.ink;
+                        opacity: 0.6;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            TimerPillButton {
+                label: root.t.l-start;
+                primary: false;
+                enabled: root.t.custom-valid;
+                ink: root.ink;
+                light: root.light;
+                clicked => { root.start-custom(min-input.text); }
+            }
+        }
+    }
+}
+
+// Compact-pill row while a timer is counting down (takes priority over Now Playing).
+export component TimerPillRow inherits Rectangle {
+    in property <TimerView> timer;
+    in property <color> ink;
+    in property <color> light;
+    in property <bool> mascot;
+    in property <string> mood;
+    in property <float> look-x: 0;
+    in property <float> look-y: 0;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+
+        if root.mascot: Rectangle {
+            width: 32px;
+            Lamp {
+                y: (parent.height - self.height) / 2;
+                mood: root.mood;
+                light: root.light;
+                text-color: root.ink;
+                look-x: root.look-x;
+                look-y: root.look-y;
+            }
+        }
+        if !root.mascot: Rectangle {
+            width: 24px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: root.light.with-alpha(0.2);
+                Path {
+                    x: 5px;
+                    y: 5px;
+                    width: 14px;
+                    height: 14px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M12 8.5v4l2.5 1.5M19.5 12.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0zM9.5 2.5h5";
+                    stroke: root.light;
+                    stroke-width: 2.2px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.timer.phase-label;
+            color: root.ink;
+            opacity: 0.75;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: root.timer.countdown;
+            color: root.ink;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+}

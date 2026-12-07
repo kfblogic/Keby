@@ -25,6 +25,7 @@ mod render;
 mod settings;
 mod settings_window;
 mod strings;
+mod tasks;
 mod tray;
 mod volume;
 mod watch;
