@@ -108,7 +108,7 @@ Legenda: ✅ selesai & dicek user · 🟡 sudah dibangun, tinggal dicek manual /
 - `npm run build` (tsc strict + vite): lolos.
 - `npm test` (Vitest): **50 test lolos** (termasuk `mood.test.ts`) (termasuk lirik kata demi kata). Mencakup state machine, perekam shortcut, waktu relatif, posisi lagu, helper cuaca dua bahasa, kelengkapan kamus Indonesia, warna aksen dari cover, palet notch (kontras, gradien, fallback, pastel).
 - `impeccable detect`: 0 temuan.
-- `cargo test --manifest-path native/Cargo.toml`: **139 test lolos** (1 di-ignore: render PNG).
+- `cargo test --manifest-path native/Cargo.toml`: **149 test lolos** (1 di-ignore: render PNG).
 
 ## Berikutnya
 
@@ -135,7 +135,7 @@ Rancangan: [`docs/superpowers/specs/2026-11-30-native-ui-design.md`](docs/superp
 | 6a | Musik: now playing lewat Windows media session, cover (didekode Windows), baris lagu di pill, panel Musik (cover, judul, progres, putar/jeda/next/previous), warna island ikut lagu, halaman Pengaturan Musik, baris tab (rail). Volume sistem di fitur 7 | 🟡 test otomatis lulus; tinggal dicek manual |
 | 6b | Lirik: `lyrics.rs`, baris yang dinyanyikan di pill, daftar lirik di panel, halaman Pengaturan Lirik | 🟡 test otomatis lulus; tinggal dicek manual |
 | 7 | HUD + volume (`hud.rs`, `volume.rs`, kontrol volume di panel Musik, saklar Indikator sistem di Pengaturan → Perilaku) | 🟡 test otomatis lulus; tinggal dicek manual |
-| 8 | Notifikasi | ⬜ |
+| 8 | Notifikasi (`notify.rs`, `notify.slint`, toast WinRT, WhatsApp deep-link, Pengaturan Notifikasi) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 9 | Kalender + Timer (`tasks.rs`, `calendar.slint`, pengingat task + Pomodoro/countdown) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 10 | Cuaca (`weather.rs` WinHTTP + `cache`, lokasi otomatis/kota manual, UI + Pengaturan Cuaca) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 11 | Clipboard + Quick Paste (`clipboard.rs`, `clipboard.slint`, OCR `Windows.Media.Ocr`, `Ctrl+Alt+V`, drag-out, Pengaturan Clipboard) | 🟡 test otomatis lulus; tinggal dicek manual |

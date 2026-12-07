@@ -4,6 +4,7 @@ import { CalendarView, TimerView, CalendarPanel, TimerPanel, TimerPillRow } from
 import { WeatherView, WeatherBadge, WeatherIdleChip, WeatherPanel } from "weather.slint";
 import { ClipboardView, ClipboardPanel } from "clipboard.slint";
 import { ClaudeView, ClaudePillRow, ClaudePanel } from "claude.slint";
+import { NotifyPillView, NotifyView, NotifyPillRow, NotifyPanel } from "notify.slint";
 
 // Everything about the pill that Settings can change. Rust builds it in one place (island.rs
 // `pill_style`) for both the island and the preview in Settings.
@@ -275,6 +276,8 @@ export component PillView inherits Rectangle {
     in property <ClipboardView> clipboard;
     in-out property <string> clip-query;
     in property <ClaudeView> claude;
+    in property <NotifyPillView> notify-pill;
+    in property <NotifyView> notify;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -319,6 +322,16 @@ export component PillView inherits Rectangle {
     callback claude-set-other(int, int, string);
     callback claude-send-answer(int);
     callback claude-install-hooks(bool);
+    callback notify-status-action();
+    callback notify-toggle-hide-body();
+    callback notify-clear();
+    callback notify-reveal();
+    callback notify-unfocus();
+    callback notify-focus(int);
+    callback notify-dismiss(int);
+    callback notify-open(int);
+    callback notify-mute(string);
+    callback notify-unmute(string);
 
     public function focus-clip-quick() {
         clip-panel.focus-quick();
@@ -397,7 +410,7 @@ export component PillView inherits Rectangle {
             y: 22px - 70px;
             width: 140px;
             height: 140px;
-            opacity: (root.pill.expanded || root.pill.tab || !root.pill.mascot || root.hud.active || root.toast.active || root.claude.pill-active) ? 0 : 1;
+            opacity: (root.pill.expanded || root.pill.tab || !root.pill.mascot || root.hud.active || root.toast.active || root.claude.pill-active || root.notify-pill.active) ? 0 : 1;
             animate opacity { duration: 160ms; }
             background: @radial-gradient(circle, root.pill.light.with-alpha(0.29) 0%, root.pill.light.with-alpha(0) 70%);
         }
@@ -408,7 +421,7 @@ export component PillView inherits Rectangle {
             y: 0px;
             width: parent.width;
             height: root.pill.head-height;
-            opacity: (root.pill.expanded || root.pill.tab || root.pill.playing || root.hud.active || root.toast.active || root.timer.pill-active || root.claude.pill-active) ? 0 : 1;
+            opacity: (root.pill.expanded || root.pill.tab || root.pill.playing || root.hud.active || root.toast.active || root.timer.pill-active || root.claude.pill-active || root.notify-pill.active) ? 0 : 1;
             animate opacity { duration: 140ms; delay: 80ms; }
 
             HorizontalLayout {
@@ -469,13 +482,13 @@ export component PillView inherits Rectangle {
             y: 0px;
             width: root.pill.head-width;
             height: root.pill.head-height;
-            opacity: (root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.timer.pill-active && !root.claude.pill-active) ? 1 : 0;
+            opacity: (root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.timer.pill-active && !root.claude.pill-active && !root.notify-pill.active) ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 140ms; delay: 80ms; }
             music: root.music;
             ink: root.pill.ink;
             light: root.pill.light;
-            moving: root.pill.anim > 0ms && root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.timer.pill-active && !root.claude.pill-active;
+            moving: root.pill.anim > 0ms && root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.timer.pill-active && !root.claude.pill-active && !root.notify-pill.active;
             mascot: root.pill.mascot;
             mood: root.mood;
             look-x: root.look-x;
@@ -488,7 +501,7 @@ export component PillView inherits Rectangle {
             y: 0px;
             width: root.pill.head-width;
             height: root.pill.head-height;
-            opacity: (root.timer.pill-active && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.claude.pill-active) ? 1 : 0;
+            opacity: (root.timer.pill-active && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.claude.pill-active && !root.notify-pill.active) ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 140ms; delay: 80ms; }
             timer: root.timer;
@@ -512,6 +525,21 @@ export component PillView inherits Rectangle {
             toast: root.toast;
             ink: root.pill.ink;
             light: root.pill.light;
+        }
+
+        // Queued live notification preview in compact pill.
+        NotifyPillRow {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: root.pill.head-width;
+            height: root.pill.head-height;
+            opacity: (root.notify-pill.active && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.claude.pill-active) ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 120ms; }
+            notify: root.notify-pill;
+            ink: root.pill.ink;
+            light: root.pill.light;
+            mascot: root.pill.mascot;
         }
 
         // Claude Code pending permission/question banner in compact pill.
@@ -628,6 +656,26 @@ export component PillView inherits Rectangle {
                 refresh => { root.weather-refresh(); }
                 open-location-settings => { root.open-location-settings(); }
                 open-settings => { root.open-settings(); }
+            }
+            if root.tab == 5: NotifyPanel {
+                x: 16px;
+                y: 46px;
+                width: parent.width - 32px;
+                height: parent.height - 46px - 16px;
+                n: root.notify;
+                ink: root.pill.ink;
+                light: root.pill.light;
+                mascot: root.pill.mascot;
+                status-action => { root.notify-status-action(); }
+                toggle-hide-body => { root.notify-toggle-hide-body(); }
+                clear-all => { root.notify-clear(); }
+                reveal-detail => { root.notify-reveal(); }
+                unfocus-detail => { root.notify-unfocus(); }
+                focus-item(id) => { root.notify-focus(id); }
+                dismiss-item(id) => { root.notify-dismiss(id); }
+                open-item(id) => { root.notify-open(id); }
+                mute-app(app) => { root.notify-mute(app); }
+                unmute-app(app) => { root.notify-unmute(app); }
             }
             if root.tab == 6: TimerPanel {
                 x: 16px;

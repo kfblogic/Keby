@@ -402,6 +402,33 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
         "set.claudeHooksHint" => ("Adds Keby's hooks to ~/.claude/settings.json (a backup is kept next to it). Your own hooks stay.", "Menambah hooks Keby ke ~/.claude/settings.json (cadangannya disimpan di sebelahnya). Hooks punyamu tetap ada."),
         "set.claudeHow" => ("Status and permission prompts", "Status dan izin"),
         "set.claudeHowHint" => ("Each Claude Code session reports what it's doing. When it asks for permission, the notch opens with Allow / Deny; ignore it for 5 minutes or pick \"In terminal\" and the usual prompt appears. Keby closed = Claude Code works as normal.", "Tiap sesi Claude Code melapor sedang apa. Kalau minta izin, notch terbuka dengan Izinkan / Tolak; didiamkan 5 menit atau pilih \"Di terminal\", prompt biasa muncul. Keby ditutup = Claude Code jalan seperti biasa."),
+        "island.tab.notify" => ("Notifications", "Notifikasi"),
+        "set.pane.notify" => ("Notifications", "Notifikasi"),
+        "notify.openChat" => ("Open chat", "Buka chat"),
+        "notify.newFrom" => ("New notification from {app}", "Notifikasi baru dari {app}"),
+        "notify.hideBody" => ("Hide message text", "Sembunyikan isi pesan"),
+        "notify.clear" => ("Clear list", "Bersihkan daftar"),
+        "notify.reveal" => ("Show message", "Tampilkan pesan"),
+        "notify.seeAll" => ("See all", "Lihat semua"),
+        "notify.close" => ("Close", "Tutup"),
+        "notify.empty" => ("New notifications from your apps show up here and in the notch.", "Notifikasi baru dari app kamu muncul di sini dan di notch."),
+        "notify.mute" => ("Mute {app}", "Bisukan {app}"),
+        "notify.unmute" => ("Unmute {app}", "Nyalakan lagi {app}"),
+        "notify.muted" => ("Muted:", "Dibisukan:"),
+        "notify.dismiss" => ("Dismiss (also from Action Center)", "Tutup (juga dari Pusat Notifikasi)"),
+        "notify.turnOn" => ("Turn on", "Nyalakan"),
+        "notify.allow" => ("Allow access", "Izinkan akses"),
+        "notify.openPrivacy" => ("Open privacy settings", "Buka pengaturan privasi"),
+        "notify.status.off" => ("Notifications in the notch are off.", "Notifikasi di notch lagi dimatikan."),
+        "notify.status.noIdentity" => ("Keby needs its package registered to read notifications. Trust the Keby certificate, then reinstall (see README → Live notifications).", "Keby butuh paketnya terdaftar biar bisa baca notifikasi. Percayakan sertifikat Keby, lalu install ulang (lihat README → Notifikasi live)."),
+        "notify.status.unknown" => ("Allow Keby to read your notifications. They stay on this PC.", "Izinkan Keby membaca notifikasi kamu. Datanya tetap di PC ini."),
+        "notify.status.denied" => ("Notification access is off for Keby. Turn it on in Windows privacy settings.", "Akses notifikasi untuk Keby lagi mati. Nyalakan di pengaturan privasi Windows."),
+        "set.notify" => ("Live notifications", "Notifikasi live"),
+        "set.notifyHint" => ("Other apps' Windows notifications appear in the notch. Needs the Keby package (see README). Mute apps from the Notifications tab.", "Notifikasi Windows dari app lain muncul di notch. Butuh paket Keby (lihat README). Bisukan app dari tab Notifikasi."),
+        "set.notifyAccess" => ("Notification access", "Akses notifikasi"),
+        "set.notifyMutedApps" => ("Muted apps", "App yang dibisukan"),
+        "set.notifyNoMuted" => ("No muted apps.", "Belum ada app yang dibisukan."),
+        "set.notifyUnmute" => ("Unmute", "Nyalakan"),
         _ => return None,
     })
 }
@@ -475,10 +502,16 @@ mod tests {
             "claude.noHooks", "claude.installHooks", "claude.errPickAll", "claude.errMovedOn", "claude.errNotFound",
             "claude.errNotObject", "claude.errHooksNotObject", "claude.errHookNotList", "claude.errInvalidJson",
             "set.pane.claude", "set.claudeHooks", "set.claudeHooksHint", "set.claudeHow", "set.claudeHowHint",
+            "island.tab.notify", "set.pane.notify", "notify.openChat", "notify.newFrom", "notify.hideBody",
+            "notify.clear", "notify.reveal", "notify.seeAll", "notify.close", "notify.empty",
+            "notify.mute", "notify.unmute", "notify.muted", "notify.dismiss", "notify.turnOn",
+            "notify.allow", "notify.openPrivacy", "notify.status.off", "notify.status.noIdentity",
+            "notify.status.unknown", "notify.status.denied", "set.notify", "set.notifyHint",
+            "set.notifyAccess", "set.notifyMutedApps", "set.notifyNoMuted", "set.notifyUnmute",
         ] {
             let (en, id) = pair(key).unwrap();
             assert!(!en.is_empty() && !id.is_empty(), "{key}");
-            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}", "{tool}", "{project}", "{event}"] {
+            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}", "{tool}", "{project}", "{event}", "{app}"] {
                 assert_eq!(en.contains(ph), id.contains(ph), "{key} {ph}");
             }
         }

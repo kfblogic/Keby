@@ -203,13 +203,14 @@ pub fn tabs(lang: Language) -> ModelRc<RailTab> {
         icon: "M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM4 10h16M8.5 3v4M15.5 3v4".into(),
     };
     let weather = crate::weather::rail_tab(lang, 4);
+    let notify = crate::notify::rail_tab(lang);
     let timer = RailTab {
         id: crate::tasks::TAB_TIMER,
         label: t(lang, "island.tab.timer").into(),
         icon: "M12 6a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15M12 9.5v4l2.5 1.5M9.5 2.5h5".into(),
     };
     let claude = crate::claude::rail_tab(lang);
-    ModelRc::new(VecModel::from(vec![music, clipboard, calendar, weather, timer, claude]))
+    ModelRc::new(VecModel::from(vec![music, clipboard, calendar, weather, notify, timer, claude]))
 }
 
 /// Settings > Music > "Detected": what is playing (the hint) and where (the value).
@@ -366,13 +367,14 @@ mod tests {
     #[test]
     fn the_rail_has_the_music_tab_with_its_label() {
         let tabs = tabs(Id);
-        assert_eq!(tabs.row_count(), 6);
+        assert_eq!(tabs.row_count(), 7);
         assert_eq!(tabs.row_data(0).unwrap().label.as_str(), "Musik");
         assert_eq!(tabs.row_data(1).unwrap().label.as_str(), "Clipboard");
         assert_eq!(tabs.row_data(2).unwrap().label.as_str(), "Kalender");
         assert_eq!(tabs.row_data(3).unwrap().label.as_str(), "Cuaca");
-        assert_eq!(tabs.row_data(4).unwrap().label.as_str(), "Timer");
-        assert_eq!(tabs.row_data(5).unwrap().label.as_str(), "Claude");
+        assert_eq!(tabs.row_data(4).unwrap().label.as_str(), "Notifikasi");
+        assert_eq!(tabs.row_data(5).unwrap().label.as_str(), "Timer");
+        assert_eq!(tabs.row_data(6).unwrap().label.as_str(), "Claude");
     }
 
     #[test]

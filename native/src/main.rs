@@ -19,6 +19,7 @@ mod media;
 mod mode;
 mod mood;
 mod music;
+mod notify;
 mod palette;
 mod paths;
 mod recorder;
@@ -80,6 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         i.start_weather();
         i.start_clipboard();
         i.start_claude();
+        i.start_notify();
     });
     log::info!("Keby Island (native) started");
 

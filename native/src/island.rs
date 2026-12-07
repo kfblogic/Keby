@@ -27,13 +27,14 @@ use crate::{
     mode::{next_mode, IslandEvent, IslandMode},
     mood::{pick_mood, MoodInput},
     music::{self, MediaState},
+    notify::{self, Notice, NotifyState, Status as NotifyStatus, PILL_SHOW_MS, TAB_NOTIFY},
     palette, settings_window,
     settings::{NotchStyle, Settings, Theme},
     strings::t,
     tasks::{self, CalendarState, Phase, TasksMsg, TimerEngine, BREAK_MIN, FOCUS_MIN, TAB_CALENDAR, TAB_TIMER, TOAST_MS},
     volume::{self, Volume},
     weather::{self, WeatherState},
-    win, CalendarView, ClaudeView, ClipboardView, HudView, IslandWindow, MusicView, PillStyle, RailTab, TimerView, ToastView,
+    win, CalendarView, ClaudeView, ClipboardView, HudView, IslandWindow, MusicView, NotifyPillView, NotifySettingsView, NotifyView, PillStyle, RailTab, TimerView, ToastView,
     WeatherBadge, WeatherSettingsView, WeatherView,
 };
 
@@ -155,6 +156,8 @@ pub struct Stage {
     pub weather_badge: WeatherBadge,
     pub clipboard: ClipboardView,
     pub claude: ClaudeView,
+    pub notify_pill: NotifyPillView,
+    pub notify: NotifyView,
     pub tabs: ModelRc<RailTab>,
     pub settings_label: SharedString,
 }
@@ -181,6 +184,7 @@ pub struct Island {
     clipboard: RefCell<ClipboardState>,
     clip_config: clipboard::Config,
     claude: RefCell<ClaudeState>,
+    notify: RefCell<NotifyState>,
     toast: RefCell<Option<ToastState>>,
     clip_search_focused: Cell<bool>,
     /// The view open in the panel (a rail tab's id).
@@ -196,6 +200,7 @@ pub struct Island {
     hover_timer: Timer,
     hud_timer: Timer,
     toast_timer: Timer,
+    notify_pill_timer: Timer,
     peek_timer: Timer,
     copy_flash_timer: Timer,
     sleep_timer: Timer,
@@ -217,6 +222,7 @@ impl Island {
             refreshing: false,
         };
         let clip_config = clipboard::Config::from_settings(&settings);
+        let notify_state = NotifyState::new(settings.notify_enabled);
         let island = Rc::new(Self {
             ui: ui.as_weak(),
             db,
@@ -229,6 +235,7 @@ impl Island {
             clipboard: RefCell::default(),
             clip_config,
             claude: RefCell::new(ClaudeState::new()),
+            notify: RefCell::new(notify_state),
             toast: RefCell::default(),
             clip_search_focused: Cell::new(false),
             settings: RefCell::new(settings),
@@ -243,6 +250,7 @@ impl Island {
             hover_timer: Timer::default(),
             hud_timer: Timer::default(),
             toast_timer: Timer::default(),
+            notify_pill_timer: Timer::default(),
             peek_timer: Timer::default(),
             copy_flash_timer: Timer::default(),
             sleep_timer: Timer::default(),
@@ -302,6 +310,16 @@ impl Island {
         ui.on_claude_set_other(|id, qi, txt| Island::with(|i| i.claude_set_other(id as u64, qi as usize, txt.to_string())));
         ui.on_claude_send_answer(|id| Island::with(|i| i.claude_send_answer(id as u64)));
         ui.on_claude_install_hooks(|on| Island::with(|i| i.claude_install_hooks(on)));
+        ui.on_notify_status_action(|| Island::with(|i| i.notify_status_action()));
+        ui.on_notify_toggle_hide_body(|| Island::with(|i| i.notify_toggle_hide_body()));
+        ui.on_notify_clear(|| Island::with(|i| i.notify_clear()));
+        ui.on_notify_reveal(|| Island::with(|i| i.notify_reveal()));
+        ui.on_notify_unfocus(|| Island::with(|i| i.notify_unfocus()));
+        ui.on_notify_focus(|id| Island::with(|i| i.notify_focus(id as u32)));
+        ui.on_notify_dismiss(|id| Island::with(|i| i.notify_dismiss(id as u32)));
+        ui.on_notify_open(|id| Island::with(|i| i.notify_open(id as u32)));
+        ui.on_notify_mute(|app| Island::with(|i| i.notify_mute(&app)));
+        ui.on_notify_unmute(|app| Island::with(|i| i.notify_unmute(&app)));
         island.refresh_clipboard_list();
         island.tick_clock();
         island.clock_timer.start(TimerMode::Repeated, Duration::from_secs(1), || Island::with(|i| i.tick_clock()));
@@ -347,6 +365,16 @@ impl Island {
         }
         *self.settings.borrow_mut() = settings;
         self.clip_config.apply(&self.settings.borrow());
+        {
+            let s = self.settings.borrow();
+            notify::sync_settings(&s);
+            let mut n = self.notify.borrow_mut();
+            if !s.notify_enabled {
+                n.status = NotifyStatus::Off;
+            } else if n.status == NotifyStatus::Off {
+                n.status = NotifyStatus::Unknown;
+            }
+        }
         if refetch && self.settings.borrow().weather_enabled {
             weather::wake(&self.settings.borrow());
         }
@@ -389,6 +417,7 @@ impl Island {
                         clipboard::set_activatable(hwnd, false);
                     }
                 }
+                self.notify.borrow_mut().unfocus();
             }
             self.mode.set(next);
             self.wake();
@@ -571,7 +600,7 @@ impl Island {
                 m.playing(&s),
                 self.asleep.get(),
                 self.hud.borrow().is_some(),
-                self.toast.borrow().is_some(),
+                self.toast.borrow().is_some() || self.notify.borrow().current.is_some(),
                 weather::is_failed(&s, &w),
                 weather::is_loading(&s, &w),
                 self.clipboard.borrow().reading_id.is_some(),
@@ -593,6 +622,8 @@ impl Island {
         ui.set_weather_badge(stage.weather_badge);
         ui.set_clipboard(stage.clipboard);
         ui.set_claude(stage.claude);
+        ui.set_notify_pill(stage.notify_pill);
+        ui.set_notify(stage.notify);
         ui.set_tabs(stage.tabs);
         ui.set_tab(self.tab.get());
         ui.set_settings_label(stage.settings_label);
@@ -650,6 +681,150 @@ impl Island {
 
     pub fn start_claude(&self) {
         claude::start();
+    }
+
+    pub fn start_notify(&self) {
+        notify::start(&self.settings.borrow());
+    }
+
+    fn persist_settings(&self) {
+        if let Some(db) = self.db.as_deref() {
+            if let Err(e) = crate::settings::save(db, &self.settings.borrow()) {
+                log::warn!("couldn't save settings: {e}");
+            }
+        }
+    }
+
+    fn arm_notify_pill_timer(&self) {
+        self.notify_pill_timer.start(TimerMode::SingleShot, Duration::from_millis(PILL_SHOW_MS), || {
+            Island::with(|i| {
+                let has_next = i.notify.borrow_mut().advance_queue().is_some();
+                if has_next {
+                    i.arm_notify_pill_timer();
+                }
+                i.apply();
+            });
+        });
+    }
+
+    pub fn notify_status_changed(&self, status: NotifyStatus) {
+        let enabled = self.settings.borrow().notify_enabled;
+        self.notify.borrow_mut().status = if enabled { status } else { NotifyStatus::Off };
+        self.apply();
+        settings_window::notify_changed();
+    }
+
+    pub fn notify_arrived(&self, notice: Notice) {
+        if !self.settings.borrow().notify_enabled {
+            return;
+        }
+        let id = notice.id;
+        let peek_ms = notify::peek_duration_ms(&notice.body);
+        let first = self.notify.borrow_mut().push(notice);
+        if first {
+            self.arm_notify_pill_timer();
+        }
+        if self.mode.get() == IslandMode::Compact {
+            self.notify.borrow_mut().focus_notice(id);
+            self.tab.set(TAB_NOTIFY);
+            self.peek(peek_ms);
+        }
+        self.apply();
+    }
+
+    pub fn notify_status_action(&self) {
+        let status = self.notify.borrow().status;
+        match status {
+            NotifyStatus::Off => {
+                self.settings.borrow_mut().notify_enabled = true;
+                self.persist_settings();
+                let s = self.settings.borrow().clone();
+                notify::sync_settings(&s);
+                self.notify.borrow_mut().status = NotifyStatus::Unknown;
+                self.apply();
+                settings_window::notify_changed();
+            }
+            NotifyStatus::Unknown => notify::request_access(),
+            NotifyStatus::Denied => {
+                if let Err(e) = notify::open_notification_settings() {
+                    log::warn!("couldn't open notification settings: {e}");
+                }
+            }
+            NotifyStatus::NoIdentity | NotifyStatus::Allowed => {}
+        }
+    }
+
+    fn notify_toggle_hide_body(&self) {
+        {
+            let mut s = self.settings.borrow_mut();
+            s.notify_hide_body = !s.notify_hide_body;
+        }
+        self.persist_settings();
+        self.apply();
+        settings_window::notify_changed();
+    }
+
+    fn notify_clear(&self) {
+        self.notify.borrow_mut().clear();
+        self.notify_pill_timer.stop();
+        self.apply();
+    }
+
+    fn notify_reveal(&self) {
+        self.notify.borrow_mut().reveal_detail();
+        self.apply();
+    }
+
+    fn notify_unfocus(&self) {
+        self.notify.borrow_mut().unfocus();
+        self.apply();
+    }
+
+    fn notify_focus(&self, id: u32) {
+        self.notify.borrow_mut().focus_notice(id);
+        self.apply();
+    }
+
+    fn notify_dismiss(&self, id: u32) {
+        if self.notify.borrow_mut().remove(id).is_some() {
+            notify::dismiss_in_windows(id);
+        }
+        self.apply();
+    }
+
+    fn notify_open(&self, id: u32) {
+        if let Some(n) = self.notify.borrow_mut().remove(id) {
+            if n.whatsapp {
+                notify::open_whatsapp(n);
+            } else {
+                notify::dismiss_in_windows(n.id);
+            }
+        }
+        self.apply();
+    }
+
+    fn notify_mute(&self, app: &str) {
+        let changed = notify::mute_app(&mut self.settings.borrow_mut().notify_muted_apps, app);
+        if changed {
+            self.persist_settings();
+            notify::sync_settings(&self.settings.borrow());
+            self.apply();
+            settings_window::notify_changed();
+        }
+    }
+
+    pub fn notify_unmute(&self, app: &str) {
+        let changed = notify::unmute_app(&mut self.settings.borrow_mut().notify_muted_apps, app);
+        if changed {
+            self.persist_settings();
+            notify::sync_settings(&self.settings.borrow());
+            self.apply();
+            settings_window::notify_changed();
+        }
+    }
+
+    pub fn notify_settings_view(&self) -> NotifySettingsView {
+        notify::settings_view(&self.settings.borrow(), &self.notify.borrow())
     }
 
     pub fn handle_claude_msg(&self, msg: ClaudeMsg) {
@@ -1125,6 +1300,7 @@ impl Island {
 
     pub fn pick_tab(&self, id: i32) {
         self.tab.set(id);
+        self.notify.borrow_mut().unfocus();
         self.apply();
     }
 
@@ -1144,12 +1320,13 @@ impl Island {
         let toast = self.toast.borrow();
         let w = self.weather.borrow();
         let c = self.claude.borrow();
+        let n = self.notify.borrow();
         let k = self.k();
         let toast_view = match toast.as_ref() {
             Some(ts) => ToastView { active: true, icon: ts.icon.into(), text: ts.text.as_str().into() },
             None => ToastView::default(),
         };
-        let pop_out = toast.is_some() || c.has_pending_request();
+        let pop_out = toast.is_some() || c.has_pending_request() || n.current.is_some();
         Stage {
             style: pill_style(&s, mode, k, &m, lyrics_open, hud.is_some(), calendar_open, pop_out),
             music: music::view(&s, &m, media::now_ms(), lyrics_open, k),
@@ -1161,6 +1338,8 @@ impl Island {
             weather_badge: weather::badge(&s, &w),
             clipboard: clipboard::view(&s, &self.clipboard.borrow(), clipboard::now_secs()),
             claude: claude::view(s.language, &c, claude::now_secs()),
+            notify_pill: notify::pill_view(&s, &n),
+            notify: notify::view(&s, &n),
             tabs: music::tabs(s.language),
             settings_label: t(s.language, "island.settings").into(),
         }

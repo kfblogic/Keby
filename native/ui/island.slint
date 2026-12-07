@@ -4,6 +4,7 @@ import { CalendarView, TimerView } from "calendar.slint";
 import { WeatherView, WeatherBadge } from "weather.slint";
 import { ClipboardView } from "clipboard.slint";
 import { ClaudeView } from "claude.slint";
+import { NotifyPillView, NotifyView } from "notify.slint";
 
 // The island window never resizes (same rule as the WebView version): it is as big as the
 // largest panel and the pill animates inside it. Sizes and colours come from Rust (island.rs).
@@ -26,6 +27,8 @@ export component IslandWindow inherits Window {
     in property <ClipboardView> clipboard;
     in-out property <string> clip-query;
     in property <ClaudeView> claude;
+    in property <NotifyPillView> notify-pill;
+    in property <NotifyView> notify;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -70,6 +73,16 @@ export component IslandWindow inherits Window {
     callback claude-set-other(int, int, string);
     callback claude-send-answer(int);
     callback claude-install-hooks(bool);
+    callback notify-status-action();
+    callback notify-toggle-hide-body();
+    callback notify-clear();
+    callback notify-reveal();
+    callback notify-unfocus();
+    callback notify-focus(int);
+    callback notify-dismiss(int);
+    callback notify-open(int);
+    callback notify-mute(string);
+    callback notify-unmute(string);
 
     public function focus-clip-quick() {
         pill-view.focus-clip-quick();
@@ -102,6 +115,8 @@ export component IslandWindow inherits Window {
         clipboard: root.clipboard;
         clip-query <=> root.clip-query;
         claude: root.claude;
+        notify-pill: root.notify-pill;
+        notify: root.notify;
         tabs: root.tabs;
         tab: root.tab;
         settings-label: root.settings-label;
@@ -146,5 +161,15 @@ export component IslandWindow inherits Window {
         claude-set-other(id, qi, txt) => { root.claude-set-other(id, qi, txt); }
         claude-send-answer(id) => { root.claude-send-answer(id); }
         claude-install-hooks(on) => { root.claude-install-hooks(on); }
+        notify-status-action => { root.notify-status-action(); }
+        notify-toggle-hide-body => { root.notify-toggle-hide-body(); }
+        notify-clear => { root.notify-clear(); }
+        notify-reveal => { root.notify-reveal(); }
+        notify-unfocus => { root.notify-unfocus(); }
+        notify-focus(id) => { root.notify-focus(id); }
+        notify-dismiss(id) => { root.notify-dismiss(id); }
+        notify-open(id) => { root.notify-open(id); }
+        notify-mute(app) => { root.notify-mute(app); }
+        notify-unmute(app) => { root.notify-unmute(app); }
     }
 }

@@ -20,7 +20,7 @@ use crate::{
     hotkey,
     island::{quick_paste_island, toggle_island, Island},
     mode::IslandMode,
-    palette,
+    notify, palette,
     recorder::{self, Recorded},
     settings,
     settings::{ColorPreset, Language, NotchStyle, Place, Scale, Settings, TempUnit, Theme},
@@ -28,7 +28,7 @@ use crate::{
     tray,
     watch::{Placement, SharedPlacement},
     weather,
-    win, Look, NavGroup, NavItem, SettingsWindow, Swatch, Tr, WeatherSettingsView,
+    win, Look, NavGroup, NavItem, NotifySettingsView, SettingsWindow, Swatch, Tr, WeatherSettingsView,
 };
 
 const SAVE_DELAY: Duration = Duration::from_millis(300);
@@ -45,7 +45,7 @@ struct Pane {
     keywords: &'static str,
 }
 
-const PANES: [Pane; 9] = [
+const PANES: [Pane; 10] = [
     Pane {
         id: 0,
         title: "set.pane.appearance",
@@ -101,6 +101,13 @@ const PANES: [Pane; 9] = [
         group: "set.group.features",
         icon: "M12 3.5L13.6 9a2 2 0 0 0 1.4 1.4L20.5 12l-5.5 1.6a2 2 0 0 0-1.4 1.4L12 20.5L10.1 15a2 2 0 0 0-1.2-1.2L3.5 12L9 10.4A2 2 0 0 0 10.4 9z",
         keywords: "claude code ai hooks permission prompt session izin sesi",
+    },
+    Pane {
+        id: 9,
+        title: "set.pane.notify",
+        group: "set.group.features",
+        icon: notify::RAIL_ICON,
+        keywords: "notifications toast alert whatsapp mute hide body privacy notifikasi pesan bisukan sembunyikan privasi",
     },
     Pane {
         id: 3,
@@ -241,6 +248,11 @@ pub fn weather_changed() {
 
 /// Claude hooks changed: refresh Settings > Claude Code.
 pub fn claude_changed() {
+    with(|w| w.refresh());
+}
+
+/// Notifications state or mute list changed: refresh Settings > Notifications.
+pub fn notify_changed() {
     with(|w| w.refresh());
 }
 
@@ -629,6 +641,12 @@ fn build() -> Result<Rc<Window>, slint::PlatformError> {
     // Claude
     ui.on_claude_hooks_toggled(|on| Island::with(|i| i.claude_install_hooks(on)));
 
+    // Notifications
+    ui.on_notify_enabled_toggled(|v| commit(|s| s.notify_enabled = v));
+    ui.on_notify_hide_body_toggled(|v| commit(|s| s.notify_hide_body = v));
+    ui.on_notify_status_action(|| Island::with(|i| i.notify_status_action()));
+    ui.on_notify_unmute_app(|app| Island::with(|i| i.notify_unmute(&app)));
+
     // Shortcuts, About
     ui.on_shortcut_key(|text, ctrl, alt, shift, meta| shortcut_key(&text, ctrl, alt, shift, meta));
     ui.on_quick_shortcut_key(|text, ctrl, alt, shift, meta| quick_shortcut_key(&text, ctrl, alt, shift, meta));
@@ -790,6 +808,11 @@ impl Window {
         Island::with(|i| claude_status = i.claude_status());
         ui.set_claude_hooks_installed(claude_status.0);
         ui.set_claude_error(claude_status.1.into());
+
+        // Notifications
+        let mut n_view = NotifySettingsView::default();
+        Island::with(|i| n_view = i.notify_settings_view());
+        ui.set_notify(n_view);
 
         // About
         ui.set_version(env!("CARGO_PKG_VERSION").into());
@@ -973,7 +996,7 @@ mod tests {
             }
             assert!(!p.icon.is_empty() && !p.keywords.is_empty());
         }
-        assert_eq!(PANES.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 1, 2, 4, 5, 6, 7, 8, 3]);
+        assert_eq!(PANES.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 1, 2, 4, 5, 6, 7, 8, 9, 3]);
     }
 
     // The three things that touch Windows, replaced for the tests.
@@ -1060,7 +1083,7 @@ mod tests {
         with(|w| {
             assert_eq!(w.ui.get_pane_title(), "Appearance");
             // The sidebar: Island has three pages, Features five (Music, Lyrics, Weather, Clipboard, Claude), Keby one.
-            assert_eq!(w.ui.get_nav().iter().map(|g| g.items.row_count()).collect::<Vec<_>>(), [3, 5, 1]);
+            assert_eq!(w.ui.get_nav().iter().map(|g| g.items.row_count()).collect::<Vec<_>>(), [3, 6, 1]);
             w.ui.invoke_nav_picked(1);
             assert_eq!((w.ui.get_pane(), w.ui.get_pane_title().as_str()), (1, "Behavior"));
             w.ui.invoke_language_picked(1);
