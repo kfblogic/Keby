@@ -197,6 +197,7 @@ pub fn tabs(lang: Language) -> ModelRc<RailTab> {
         label: t(lang, "island.tab.clipboard").into(),
         icon: "M8 4h8a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM7 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1".into(),
     };
+    let shelf = crate::shelf::rail_tab(lang);
     let calendar = RailTab {
         id: crate::tasks::TAB_CALENDAR,
         label: t(lang, "island.tab.calendar").into(),
@@ -210,7 +211,7 @@ pub fn tabs(lang: Language) -> ModelRc<RailTab> {
         icon: "M12 6a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15M12 9.5v4l2.5 1.5M9.5 2.5h5".into(),
     };
     let claude = crate::claude::rail_tab(lang);
-    ModelRc::new(VecModel::from(vec![music, clipboard, calendar, weather, notify, timer, claude]))
+    ModelRc::new(VecModel::from(vec![music, clipboard, shelf, calendar, weather, notify, timer, claude]))
 }
 
 /// Settings > Music > "Detected": what is playing (the hint) and where (the value).
@@ -367,14 +368,15 @@ mod tests {
     #[test]
     fn the_rail_has_the_music_tab_with_its_label() {
         let tabs = tabs(Id);
-        assert_eq!(tabs.row_count(), 7);
+        assert_eq!(tabs.row_count(), 8);
         assert_eq!(tabs.row_data(0).unwrap().label.as_str(), "Musik");
         assert_eq!(tabs.row_data(1).unwrap().label.as_str(), "Clipboard");
-        assert_eq!(tabs.row_data(2).unwrap().label.as_str(), "Kalender");
-        assert_eq!(tabs.row_data(3).unwrap().label.as_str(), "Cuaca");
-        assert_eq!(tabs.row_data(4).unwrap().label.as_str(), "Notifikasi");
-        assert_eq!(tabs.row_data(5).unwrap().label.as_str(), "Timer");
-        assert_eq!(tabs.row_data(6).unwrap().label.as_str(), "Claude");
+        assert_eq!(tabs.row_data(2).unwrap().label.as_str(), "Shelf");
+        assert_eq!(tabs.row_data(3).unwrap().label.as_str(), "Kalender");
+        assert_eq!(tabs.row_data(4).unwrap().label.as_str(), "Cuaca");
+        assert_eq!(tabs.row_data(5).unwrap().label.as_str(), "Notifikasi");
+        assert_eq!(tabs.row_data(6).unwrap().label.as_str(), "Timer");
+        assert_eq!(tabs.row_data(7).unwrap().label.as_str(), "Claude");
     }
 
     #[test]

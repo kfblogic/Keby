@@ -76,6 +76,7 @@ fn find_window(ui: slint::Weak<IslandWindow>, pill: SharedPill, placement: Share
         log::info!("monitor {m:?}, auto factor {k}, wanted ({x}, {y}), window at {:?}", win::rect_of(hwnd));
     }
     win::set_click_through(hwnd, true);
+    Island::with(|i| i.arm_dropzone(hwnd));
     let raw = hwnd.0 as isize;
     std::thread::spawn(move || run(raw, pill, placement, monitor));
 }

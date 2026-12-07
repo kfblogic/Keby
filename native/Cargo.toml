@@ -17,6 +17,7 @@ tray-icon = "0.25"
 windows-core = "0.62"
 windows = { version = "0.62", features = [
     "ApplicationModel",
+    "Data_Pdf",
     "Data_Xml_Dom",
     "Devices_Bluetooth",
     "Devices_Enumeration",
@@ -28,6 +29,7 @@ windows = { version = "0.62", features = [
     "Media_Control",
     "Media_Ocr",
     "Networking_Connectivity",
+    "Storage",
     "Storage_Streams",
     "UI_Notifications",
     "UI_Notifications_Management",

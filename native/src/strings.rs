@@ -429,6 +429,20 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
         "set.notifyMutedApps" => ("Muted apps", "App yang dibisukan"),
         "set.notifyNoMuted" => ("No muted apps.", "Belum ada app yang dibisukan."),
         "set.notifyUnmute" => ("Unmute", "Nyalakan"),
+        "island.tab.shelf" => ("Shelf", "Shelf"),
+        "island.drop.title" => ("Drop to add to shelf", "Lepas di sini buat masuk shelf"),
+        "island.drop.hint" => ("Saved as a reference. The original file stays where it is.", "Cuma disimpan alamatnya. File aslinya nggak dipindah."),
+        "island.drop.shelfTitle" => ("Add to shelf", "Masuk shelf"),
+        "island.drop.convertTitle" => ("Convert to {f}", "Ubah jadi {f}"),
+        "island.drop.convertHint" => ("The result waits in the notch until you save it.", "Hasilnya nunggu di notch sampai kamu simpan."),
+        "toast.shelfOne" => ("Added to shelf · {name}", "Masuk shelf · {name}"),
+        "toast.shelfMany" => ("{n} files added to shelf", "{n} file masuk shelf"),
+        "shelf.count.one" => ("Shelf · {n} item", "Shelf · {n} item"),
+        "shelf.count.other" => ("Shelf · {n} items", "Shelf · {n} item"),
+        "shelf.clearAll" => ("Clear all", "Kosongin"),
+        "shelf.empty" => ("Drag any file onto the island to keep it here", "Seret file apa aja ke island buat nyimpen di sini"),
+        "shelf.reveal" => ("Show in folder", "Buka foldernya"),
+        "shelf.remove" => ("Remove from shelf (the file itself is kept)", "Hapus dari shelf (file aslinya tetap aman)"),
         _ => return None,
     })
 }
@@ -508,10 +522,14 @@ mod tests {
             "notify.allow", "notify.openPrivacy", "notify.status.off", "notify.status.noIdentity",
             "notify.status.unknown", "notify.status.denied", "set.notify", "set.notifyHint",
             "set.notifyAccess", "set.notifyMutedApps", "set.notifyNoMuted", "set.notifyUnmute",
+            "island.tab.shelf", "island.drop.title", "island.drop.hint", "island.drop.shelfTitle",
+            "island.drop.convertTitle", "island.drop.convertHint", "toast.shelfOne", "toast.shelfMany",
+            "shelf.count.one", "shelf.count.other", "shelf.clearAll", "shelf.empty",
+            "shelf.reveal", "shelf.remove",
         ] {
             let (en, id) = pair(key).unwrap();
             assert!(!en.is_empty() && !id.is_empty(), "{key}");
-            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}", "{tool}", "{project}", "{event}", "{app}"] {
+            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}", "{tool}", "{project}", "{event}", "{app}", "{name}", "{f}"] {
                 assert_eq!(en.contains(ph), id.contains(ph), "{key} {ph}");
             }
         }

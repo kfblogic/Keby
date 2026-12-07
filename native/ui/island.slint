@@ -5,6 +5,7 @@ import { WeatherView, WeatherBadge } from "weather.slint";
 import { ClipboardView } from "clipboard.slint";
 import { ClaudeView } from "claude.slint";
 import { NotifyPillView, NotifyView } from "notify.slint";
+import { ShelfView, DropView } from "shelf.slint";
 
 // The island window never resizes (same rule as the WebView version): it is as big as the
 // largest panel and the pill animates inside it. Sizes and colours come from Rust (island.rs).
@@ -29,6 +30,8 @@ export component IslandWindow inherits Window {
     in property <ClaudeView> claude;
     in property <NotifyPillView> notify-pill;
     in property <NotifyView> notify;
+    in property <ShelfView> shelf;
+    in property <DropView> drop-view;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -83,6 +86,10 @@ export component IslandWindow inherits Window {
     callback notify-open(int);
     callback notify-mute(string);
     callback notify-unmute(string);
+    callback shelf-reveal(int);
+    callback shelf-remove(int);
+    callback shelf-drag(int);
+    callback shelf-clear();
 
     public function focus-clip-quick() {
         pill-view.focus-clip-quick();
@@ -117,6 +124,8 @@ export component IslandWindow inherits Window {
         claude: root.claude;
         notify-pill: root.notify-pill;
         notify: root.notify;
+        shelf: root.shelf;
+        drop-view: root.drop-view;
         tabs: root.tabs;
         tab: root.tab;
         settings-label: root.settings-label;
@@ -171,5 +180,9 @@ export component IslandWindow inherits Window {
         notify-open(id) => { root.notify-open(id); }
         notify-mute(app) => { root.notify-mute(app); }
         notify-unmute(app) => { root.notify-unmute(app); }
+        shelf-reveal(id) => { root.shelf-reveal(id); }
+        shelf-remove(id) => { root.shelf-remove(id); }
+        shelf-drag(id) => { root.shelf-drag(id); }
+        shelf-clear => { root.shelf-clear(); }
     }
 }

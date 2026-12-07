@@ -108,7 +108,7 @@ Legenda: ✅ selesai & dicek user · 🟡 sudah dibangun, tinggal dicek manual /
 - `npm run build` (tsc strict + vite): lolos.
 - `npm test` (Vitest): **50 test lolos** (termasuk `mood.test.ts`) (termasuk lirik kata demi kata). Mencakup state machine, perekam shortcut, waktu relatif, posisi lagu, helper cuaca dua bahasa, kelengkapan kamus Indonesia, warna aksen dari cover, palet notch (kontras, gradien, fallback, pastel).
 - `impeccable detect`: 0 temuan.
-- `cargo test --manifest-path native/Cargo.toml`: **149 test lolos** (1 di-ignore: render PNG).
+- `cargo test --manifest-path native/Cargo.toml`: **161 test lolos** (1 di-ignore: render PNG).
 
 ## Berikutnya
 
@@ -139,7 +139,8 @@ Rancangan: [`docs/superpowers/specs/2026-11-30-native-ui-design.md`](docs/superp
 | 9 | Kalender + Timer (`tasks.rs`, `calendar.slint`, pengingat task + Pomodoro/countdown) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 10 | Cuaca (`weather.rs` WinHTTP + `cache`, lokasi otomatis/kota manual, UI + Pengaturan Cuaca) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 11 | Clipboard + Quick Paste (`clipboard.rs`, `clipboard.slint`, OCR `Windows.Media.Ocr`, `Ctrl+Alt+V`, drag-out, Pengaturan Clipboard) | 🟡 test otomatis lulus; tinggal dicek manual |
-| 12-13 | Shelf, Konversi | ⬜ |
+| 12 | Shelf + Drop Zone (`shell.rs`, `dropzone.rs`, `shelf.rs`, `shelf.slint`, thumbnail Shell/PDF, drag-out) | 🟡 test otomatis lulus; tinggal dicek manual |
+| 13 | Konversi File | ⬜ |
 | 14 | Claude (`claude.rs`, `claude.slint`, hooks + izin di notch + Pengaturan Claude) | 🟡 test otomatis lulus; tinggal dicek manual |
 | 15-17 | Terjemah, Pengemasan, Cutover | ⬜ |
 

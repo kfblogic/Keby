@@ -20,6 +20,7 @@ use crate::{
     clipboard::{self, Captured, ClipboardState},
     clock,
     db::Db,
+    dropzone::{self, DragMsg, DropZone},
     hud::{self, Hud},
     layout::{calendar_size, lyrics_width, pill_size, shape_radius, shape_size, window_size, Size, FLOAT_TOP},
     lyrics::{self, Lyrics, LyricsState},
@@ -30,11 +31,13 @@ use crate::{
     notify::{self, Notice, NotifyState, Status as NotifyStatus, PILL_SHOW_MS, TAB_NOTIFY},
     palette, settings_window,
     settings::{NotchStyle, Settings, Theme},
+    shelf::{self, ShelfState, TAB_SHELF},
+    shell,
     strings::t,
     tasks::{self, CalendarState, Phase, TasksMsg, TimerEngine, BREAK_MIN, FOCUS_MIN, TAB_CALENDAR, TAB_TIMER, TOAST_MS},
     volume::{self, Volume},
     weather::{self, WeatherState},
-    win, CalendarView, ClaudeView, ClipboardView, HudView, IslandWindow, MusicView, NotifyPillView, NotifySettingsView, NotifyView, PillStyle, RailTab, TimerView, ToastView,
+    win, CalendarView, ClaudeView, ClipboardView, DropView, HudView, IslandWindow, MusicView, NotifyPillView, NotifySettingsView, NotifyView, PillStyle, RailTab, ShelfView, TimerView, ToastView,
     WeatherBadge, WeatherSettingsView, WeatherView,
 };
 
@@ -128,6 +131,7 @@ pub fn pill_style(
         floating: s.notch_style == NotchStyle::Floating,
         tab,
         expanded: mode == IslandMode::Expanded,
+        dropping: mode == IslandMode::Drop,
         mascot: s.mascot_enabled,
         playing: media.playing(s),
         ground: color(palette::lamp_ground(s.theme, s.color_preset, &s.color_custom, song)),
@@ -158,6 +162,8 @@ pub struct Stage {
     pub claude: ClaudeView,
     pub notify_pill: NotifyPillView,
     pub notify: NotifyView,
+    pub shelf: ShelfView,
+    pub drop_view: DropView,
     pub tabs: ModelRc<RailTab>,
     pub settings_label: SharedString,
 }
@@ -185,6 +191,8 @@ pub struct Island {
     clip_config: clipboard::Config,
     claude: RefCell<ClaudeState>,
     notify: RefCell<NotifyState>,
+    shelf: RefCell<ShelfState>,
+    convert_on: Arc<AtomicBool>,
     toast: RefCell<Option<ToastState>>,
     clip_search_focused: Cell<bool>,
     /// The view open in the panel (a rail tab's id).
@@ -223,6 +231,7 @@ impl Island {
         };
         let clip_config = clipboard::Config::from_settings(&settings);
         let notify_state = NotifyState::new(settings.notify_enabled);
+        let convert_on = Arc::new(AtomicBool::new(settings.convert_enabled));
         let island = Rc::new(Self {
             ui: ui.as_weak(),
             db,
@@ -236,6 +245,8 @@ impl Island {
             clip_config,
             claude: RefCell::new(ClaudeState::new()),
             notify: RefCell::new(notify_state),
+            shelf: RefCell::default(),
+            convert_on,
             toast: RefCell::default(),
             clip_search_focused: Cell::new(false),
             settings: RefCell::new(settings),
@@ -320,7 +331,12 @@ impl Island {
         ui.on_notify_open(|id| Island::with(|i| i.notify_open(id as u32)));
         ui.on_notify_mute(|app| Island::with(|i| i.notify_mute(&app)));
         ui.on_notify_unmute(|app| Island::with(|i| i.notify_unmute(&app)));
+        ui.on_shelf_reveal(|id| Island::with(|i| i.shelf_reveal(id as i64)));
+        ui.on_shelf_remove(|id| Island::with(|i| i.shelf_remove(id as i64)));
+        ui.on_shelf_drag(|id| Island::with(|i| i.shelf_drag(id as i64)));
+        ui.on_shelf_clear(|| Island::with(|i| i.shelf_clear()));
         island.refresh_clipboard_list();
+        island.refresh_shelf();
         island.tick_clock();
         island.clock_timer.start(TimerMode::Repeated, Duration::from_secs(1), || Island::with(|i| i.tick_clock()));
         island.wake();
@@ -365,6 +381,7 @@ impl Island {
         }
         *self.settings.borrow_mut() = settings;
         self.clip_config.apply(&self.settings.borrow());
+        self.convert_on.store(self.settings.borrow().convert_enabled, Ordering::Relaxed);
         {
             let s = self.settings.borrow();
             notify::sync_settings(&s);
@@ -624,6 +641,8 @@ impl Island {
         ui.set_claude(stage.claude);
         ui.set_notify_pill(stage.notify_pill);
         ui.set_notify(stage.notify);
+        ui.set_shelf(stage.shelf);
+        ui.set_drop_view(stage.drop_view);
         ui.set_tabs(stage.tabs);
         ui.set_tab(self.tab.get());
         ui.set_settings_label(stage.settings_label);
@@ -643,7 +662,7 @@ impl Island {
 
     /// The cursor entered or left the pill. Restarting the timer cancels the pending change.
     pub fn hover(self: &Rc<Self>, inside: bool) {
-        if !inside && clipboard::DRAGGING_OUT.load(Ordering::Relaxed) {
+        if !inside && shell::is_dragging_out() {
             return;
         }
         self.hovered.set(inside);
@@ -653,11 +672,127 @@ impl Island {
         }
         let (island, event) = (self.clone(), if inside { IslandEvent::HoverEnter } else { IslandEvent::HoverLeave });
         self.hover_timer.start(TimerMode::SingleShot, if inside { HOVER_OPEN } else { HOVER_CLOSE }, move || {
-            if !inside && (island.peeking.get() || clipboard::DRAGGING_OUT.load(Ordering::Relaxed)) {
+            if !inside && (island.peeking.get() || shell::is_dragging_out()) {
                 return;
             }
             island.go(next_mode(island.mode.get(), event));
         });
+    }
+
+    pub fn arm_dropzone(&self, hwnd: windows::Win32::Foundation::HWND) {
+        dropzone::arm(
+            hwnd,
+            self.convert_on.clone(),
+            Arc::new(|msg| Island::with(|i| i.handle_drag(msg))),
+        );
+    }
+
+    fn handle_drag(&self, msg: DragMsg) {
+        match msg {
+            DragMsg::Enter { zone, .. } => {
+                self.shelf.borrow_mut().drop_zone = zone;
+                self.go(next_mode(self.mode.get(), IslandEvent::DragEnter));
+            }
+            DragMsg::Over { zone, .. } => {
+                if self.shelf.borrow().drop_zone != zone {
+                    self.shelf.borrow_mut().drop_zone = zone;
+                    self.apply();
+                }
+            }
+            DragMsg::Leave => {
+                self.go(next_mode(self.mode.get(), IslandEvent::DragLeave));
+            }
+            DragMsg::Drop { paths, zone, .. } => {
+                if zone == DropZone::Convert && self.settings.borrow().convert_enabled {
+                    // Feature 13 Convert drop hook.
+                    self.shelf_add(&paths);
+                } else {
+                    self.shelf_add(&paths);
+                }
+                self.go(next_mode(self.mode.get(), IslandEvent::Dropped));
+            }
+        }
+    }
+
+    fn refresh_shelf(&self) {
+        let Some(db) = self.db.as_deref() else { return };
+        match shelf::list(db) {
+            Ok(items) => {
+                let missing = {
+                    let mut st = self.shelf.borrow_mut();
+                    st.items = items;
+                    st.error.clear();
+                    shelf::collect_missing_thumbs(&mut st)
+                };
+                shelf::load_thumbs_async(missing, |path, rgba| {
+                    Island::with(|i| {
+                        shelf::apply_thumb(&mut i.shelf.borrow_mut(), &path, rgba);
+                        i.apply();
+                    });
+                });
+            }
+            Err(e) => {
+                self.shelf.borrow_mut().error = e;
+            }
+        }
+    }
+
+    fn shelf_add(&self, paths: &[String]) {
+        let Some(db) = self.db.as_deref() else { return };
+        match shelf::add(db, paths) {
+            Ok(_) => {
+                self.tab.set(TAB_SHELF);
+                let lang = self.settings.borrow().language;
+                if let Some(text) = shelf::drop_toast(lang, paths) {
+                    self.show_toast("shelf", text);
+                }
+                self.refresh_shelf();
+                self.apply();
+            }
+            Err(e) => {
+                self.shelf.borrow_mut().error = e;
+                self.apply();
+            }
+        }
+    }
+
+    fn shelf_reveal(&self, id: i64) {
+        let Some(db) = self.db.as_deref() else { return };
+        if let Err(e) = shelf::reveal(db, id) {
+            self.shelf.borrow_mut().error = e;
+            self.apply();
+        }
+    }
+
+    fn shelf_remove(&self, id: i64) {
+        let Some(db) = self.db.as_deref() else { return };
+        if let Err(e) = shelf::remove(db, id) {
+            self.shelf.borrow_mut().error = e;
+            self.apply();
+            return;
+        }
+        self.refresh_shelf();
+        self.apply();
+    }
+
+    fn shelf_clear(&self) {
+        let Some(db) = self.db.as_deref() else { return };
+        if let Err(e) = shelf::clear(db) {
+            self.shelf.borrow_mut().error = e;
+            self.apply();
+            return;
+        }
+        self.refresh_shelf();
+        self.apply();
+    }
+
+    fn shelf_drag(&self, id: i64) {
+        let Some(db) = self.db.as_deref() else { return };
+        let Some(hwnd) = self.ui.upgrade().and_then(|u| win::hwnd_of(u.window())) else { return };
+        if let Err(e) = shelf::drag_out(hwnd.0 as isize, db, id) {
+            self.shelf.borrow_mut().error = e;
+            self.apply();
+        }
     }
 
     /// Start asking Windows what is playing.
@@ -1340,6 +1475,8 @@ impl Island {
             claude: claude::view(s.language, &c, claude::now_secs()),
             notify_pill: notify::pill_view(&s, &n),
             notify: notify::view(&s, &n),
+            shelf: shelf::view(&s, &self.shelf.borrow()),
+            drop_view: shelf::drop_view(&s, self.shelf.borrow().drop_zone),
             tabs: music::tabs(s.language),
             settings_label: t(s.language, "island.settings").into(),
         }
