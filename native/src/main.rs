@@ -34,6 +34,7 @@ mod shell;
 mod strings;
 mod tasks;
 mod tray;
+mod updater;
 mod volume;
 mod watch;
 mod weather;
@@ -87,6 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         i.start_clipboard();
         i.start_claude();
         i.start_notify();
+        i.start_updater();
     });
     log::info!("Keby Island (native) started");
 

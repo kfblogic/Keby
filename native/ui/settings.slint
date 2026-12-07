@@ -6,6 +6,7 @@ import { ClipboardView, ClipboardSettingsPane } from "clipboard.slint";
 import { ClaudeSettingsPane } from "claude.slint";
 import { NotifySettingsView, NotifySettingsPane } from "notify.slint";
 import { ConvertSettingsView, ConvertSettingsPane } from "convert.slint";
+import { UpdaterView, UpdaterCard } from "updater.slint";
 import { Look, Card, Row, Segmented, Toggle, SliderRow, PresetTile, Swatch, Button, ShortcutRecorder } from "controls.slint";
 
 export { Look, Swatch }
@@ -255,6 +256,7 @@ export component SettingsWindow inherits Window {
     in property <ConvertSettingsView> convert;
     // About
     in property <string> version;
+    in property <UpdaterView> updater;
     in property <string> reset-label;
     in property <bool> reset-armed;
     // The preview strip
@@ -288,6 +290,8 @@ export component SettingsWindow inherits Window {
     callback quick-shortcut-key(string, bool, bool, bool, bool) -> bool;
     callback glass-toggled(bool);
     callback glass-tint-changed(float);
+    callback update-check();
+    callback update-install();
     callback reset-clicked();
     callback music-toggled(bool);
     callback follow-music-toggled(bool);
@@ -937,6 +941,11 @@ export component SettingsWindow inherits Window {
                                     label: Tr.your-data;
                                     hint: Tr.your-data-hint;
                                 }
+                            }
+                            UpdaterCard {
+                                v: root.updater;
+                                check-clicked => { root.update-check(); }
+                                install-clicked => { root.update-install(); }
                             }
                             Card {
                                 Row {

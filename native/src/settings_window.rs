@@ -28,7 +28,7 @@ use crate::{
     tray,
     watch::{Placement, SharedPlacement},
     weather,
-    win, ConvertSettingsView, Look, NavGroup, NavItem, NotifySettingsView, SettingsWindow, Swatch, Tr, WeatherSettingsView,
+    win, ConvertSettingsView, Look, NavGroup, NavItem, NotifySettingsView, SettingsWindow, Swatch, Tr, UpdaterView, WeatherSettingsView,
 };
 
 const SAVE_DELAY: Duration = Duration::from_millis(300);
@@ -121,7 +121,7 @@ const PANES: [Pane; 11] = [
         title: "set.pane.about",
         group: "set.group.keby",
         icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v5M12 8h.01",
-        keywords: "version data reset defaults versi atur ulang",
+        keywords: "version data reset defaults update check pembaruan versi atur ulang",
     },
 ];
 
@@ -265,6 +265,11 @@ pub fn notify_changed() {
 
 /// Convert settings or pending list changed: refresh Settings > Convert.
 pub fn convert_changed() {
+    with(|w| w.refresh());
+}
+
+/// Updater state changed: refresh Settings > About.
+pub fn updater_changed() {
     with(|w| w.refresh());
 }
 
@@ -667,6 +672,8 @@ fn build() -> Result<Rc<Window>, slint::PlatformError> {
     // Shortcuts, About
     ui.on_shortcut_key(|text, ctrl, alt, shift, meta| shortcut_key(&text, ctrl, alt, shift, meta));
     ui.on_quick_shortcut_key(|text, ctrl, alt, shift, meta| quick_shortcut_key(&text, ctrl, alt, shift, meta));
+    ui.on_update_check(|| Island::with(|i| i.updater_check()));
+    ui.on_update_install(|| Island::with(|i| i.updater_install()));
     ui.on_reset_clicked(reset_clicked);
 
     ui.window().on_close_requested(|| {
@@ -838,6 +845,9 @@ impl Window {
 
         // About
         ui.set_version(env!("CARGO_PKG_VERSION").into());
+        let mut u_view = UpdaterView::default();
+        Island::with(|i| u_view = i.updater_view());
+        ui.set_updater(u_view);
         ui.set_reset_armed(self.reset_armed.get());
         ui.set_reset_label(t(lang, if self.reset_armed.get() { "set.resetConfirm" } else { "set.reset" }).into());
 

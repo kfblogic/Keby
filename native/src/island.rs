@@ -36,9 +36,11 @@ use crate::{
     shell,
     strings::t,
     tasks::{self, CalendarState, Phase, TasksMsg, TimerEngine, BREAK_MIN, FOCUS_MIN, TAB_CALENDAR, TAB_TIMER, TOAST_MS},
+    tray,
+    updater::{self, UpdaterMsg, UpdaterState},
     volume::{self, Volume},
     weather::{self, WeatherState},
-    win, CalendarView, ClaudeView, ClipboardView, ConvertSettingsView, ConvertView, DropView, HudView, IslandWindow, MusicView, NotifyPillView, NotifySettingsView, NotifyView, PillStyle, RailTab, ShelfView, TimerView, ToastView,
+    win, CalendarView, ClaudeView, ClipboardView, ConvertSettingsView, ConvertView, DropView, HudView, IslandWindow, MusicView, NotifyPillView, NotifySettingsView, NotifyView, PillStyle, RailTab, ShelfView, TimerView, ToastView, UpdaterView,
     WeatherBadge, WeatherSettingsView, WeatherView,
 };
 
@@ -196,6 +198,7 @@ pub struct Island {
     shelf: RefCell<ShelfState>,
     convert: RefCell<ConvertState>,
     convert_on: Arc<AtomicBool>,
+    updater: RefCell<UpdaterState>,
     toast: RefCell<Option<ToastState>>,
     clip_search_focused: Cell<bool>,
     /// The view open in the panel (a rail tab's id).
@@ -251,6 +254,7 @@ impl Island {
             shelf: RefCell::default(),
             convert: RefCell::default(),
             convert_on,
+            updater: RefCell::default(),
             toast: RefCell::default(),
             clip_search_focused: Cell::new(false),
             settings: RefCell::new(settings),
@@ -944,6 +948,55 @@ impl Island {
 
     pub fn start_notify(&self) {
         notify::start(&self.settings.borrow());
+    }
+
+    pub fn start_updater(&self) {
+        updater::start(|msg| Island::with(|i| i.handle_updater_msg(msg)));
+    }
+
+    pub fn updater_view(&self) -> UpdaterView {
+        self.updater.borrow().view(self.settings.borrow().language)
+    }
+
+    pub fn updater_check(&self) {
+        if !self.updater.borrow_mut().begin_check() {
+            return;
+        }
+        settings_window::updater_changed();
+        updater::check_async(|msg| Island::with(|i| i.handle_updater_msg(msg)));
+    }
+
+    pub fn updater_install(&self) {
+        let Some(rel) = self.updater.borrow_mut().begin_install() else { return };
+        settings_window::updater_changed();
+        updater::install_async(rel, |msg| Island::with(|i| i.handle_updater_msg(msg)));
+    }
+
+    fn handle_updater_msg(&self, msg: UpdaterMsg) {
+        let lang = self.settings.borrow().language;
+        let ready_path = match &msg {
+            UpdaterMsg::ReadyToInstall { installer_path, .. } => Some(installer_path.clone()),
+            _ => None,
+        };
+        let toast = self.updater.borrow_mut().apply(msg, lang);
+        if let Some(text) = toast {
+            self.show_toast("update", text);
+            self.apply();
+        }
+        settings_window::updater_changed();
+        if let Some(path) = ready_path {
+            match updater::launch_installer(&path) {
+                Ok(()) => {
+                    settings_window::flush();
+                    tray::remove();
+                    let _ = slint::quit_event_loop();
+                }
+                Err(e) => {
+                    self.updater.borrow_mut().apply(UpdaterMsg::InstallFailed(e), lang);
+                    settings_window::updater_changed();
+                }
+            }
+        }
     }
 
     fn persist_settings(&self) {

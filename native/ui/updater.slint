@@ -1,0 +1,76 @@
+import { Look, Card, Row, Button } from "controls.slint";
+
+// View model for Settings -> About -> Updates card (filled by updater::UpdaterState::view).
+export struct UpdaterView {
+    // "idle", "checking", "up-to-date", "available", "downloading", "installing", "error"
+    phase: string,
+    title: string,
+    hint: string,
+    button-label: string,
+    can-check: bool,
+    can-install: bool,
+    error: string,
+    notes: string,
+}
+
+export component UpdaterCard inherits Card {
+    in property <UpdaterView> v;
+
+    callback check-clicked();
+    callback install-clicked();
+
+    Row {
+        label: root.v.title;
+        hint: root.v.hint;
+        if root.v.can-install: Rectangle {
+            height: 32px;
+            min-width: 112px;
+            border-radius: 12px;
+            background: inst-area.has-hover ? Look.accent.brighter(0.1) : Look.accent;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                Text {
+                    text: root.v.button-label;
+                    color: Look.on-accent;
+                    font-size: 12px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+            inst-area := TouchArea {
+                clicked => { root.install-clicked(); }
+            }
+        }
+        if !root.v.can-install && root.v.can-check: Button {
+            text: root.v.button-label;
+            clicked => { root.check-clicked(); }
+        }
+        if !root.v.can-install && !root.v.can-check: Text {
+            text: root.v.button-label;
+            color: Look.muted;
+            font-size: 12px;
+        }
+    }
+
+    if root.v.phase == "available" && root.v.notes != "": VerticalLayout {
+        padding-bottom: 10px;
+        Text {
+            text: root.v.notes;
+            color: Look.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.v.error != "": VerticalLayout {
+        padding-bottom: 10px;
+        Text {
+            text: root.v.error;
+            color: Look.danger;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}

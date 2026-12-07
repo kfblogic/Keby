@@ -478,6 +478,18 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
         "set.convertClearHint" => ("Deletes unsaved results waiting in the notch. Saved files and originals stay untouched.", "Menghapus hasil yang belum disimpan di notch. File yang sudah disimpan dan file asli tetap aman."),
         "set.convertHow" => ("Local conversion, originals untouched", "Konversi lokal, file asli aman"),
         "set.convertHowHint" => ("Images use Windows Imaging Component (with EXIF orientation fixed) and PDFs are built locally. Word documents (.doc, .docx, .rtf, .odt) use Microsoft Word or LibreOffice if installed. Results wait in the notch until you save them next to the original or drag them out.", "Gambar pakai Windows Imaging Component (orientasi EXIF dibetulkan) dan PDF dibuat langsung di PC ini. Dokumen Word (.doc, .docx, .rtf, .odt) pakai Microsoft Word atau LibreOffice kalau terpasang. Hasilnya nunggu di notch sampai kamu simpan di sebelah file asli atau seret keluar."),
+        "set.update" => ("Updates", "Update"),
+        "set.updateHint" => ("Checks GitHub when the app starts. Nothing installs until you say so.", "Dicek ke GitHub saat app dibuka. Nggak ada yang terpasang sebelum kamu setuju."),
+        "set.updateCheck" => ("Check now", "Cek sekarang"),
+        "set.updateChecking" => ("Checking…", "Lagi ngecek…"),
+        "set.updateNone" => ("You're on the latest version", "Kamu sudah pakai versi terbaru"),
+        "set.updateAvailable" => ("Version {version} is ready", "Versi {version} sudah siap"),
+        "set.updateInstall" => ("Install and restart", "Pasang dan mulai ulang"),
+        "set.updateDownloading" => ("Downloading…", "Mengunduh…"),
+        "set.updateDownloadingPct" => ("Downloading {pct}%…", "Mengunduh {pct}%…"),
+        "set.updateInstalling" => ("Installing…", "Lagi dipasang…"),
+        "set.updateFailed" => ("Update failed: {error}", "Update gagal: {error}"),
+        "toast.update" => ("Keby {version} is ready. Install it in Settings → About", "Keby {version} sudah siap. Pasang di Pengaturan → Tentang"),
         _ => return None,
     })
 }
@@ -570,10 +582,14 @@ mod tests {
             "convert.errNeedOffice", "convert.errTimeout", "set.convertEnable", "set.convertEnableHint",
             "set.convertTargetHint", "set.convertClear", "set.convertClearHint", "set.convertHow",
             "set.convertHowHint",
+            "set.update", "set.updateHint", "set.updateCheck", "set.updateChecking",
+            "set.updateNone", "set.updateAvailable", "set.updateInstall",
+            "set.updateDownloading", "set.updateDownloadingPct", "set.updateInstalling",
+            "set.updateFailed", "toast.update",
         ] {
             let (en, id) = pair(key).unwrap();
             assert!(!en.is_empty() && !id.is_empty(), "{key}");
-            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}", "{tool}", "{project}", "{event}", "{app}", "{name}", "{f}", "{reason}"] {
+            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}", "{tool}", "{project}", "{event}", "{app}", "{name}", "{f}", "{reason}", "{version}", "{pct}"] {
                 assert_eq!(en.contains(ph), id.contains(ph), "{key} {ph}");
             }
         }
