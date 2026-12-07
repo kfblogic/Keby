@@ -2,6 +2,7 @@ import { Lamp } from "lamp.slint";
 import { PillView, PillStyle } from "pill.slint";
 import { MusicView, RailTab } from "music.slint";
 import { WeatherView, WeatherBadge, WeatherSettingsView, WeatherSettingsPane } from "weather.slint";
+import { ClipboardView, ClipboardSettingsPane } from "clipboard.slint";
 import { Look, Card, Row, Segmented, Toggle, SliderRow, PresetTile, Swatch, Button, ShortcutRecorder } from "controls.slint";
 
 export { Look, Swatch }
@@ -100,6 +101,23 @@ export global Tr {
     in property <string> last-update;
     in property <string> sources;
     in property <string> sources-hint;
+    // Clipboard
+    in property <string> clip-history;
+    in property <string> clip-history-hint;
+    in property <string> clip-images;
+    in property <string> clip-images-hint;
+    in property <string> clip-keep;
+    in property <string> clip-privacy;
+    in property <string> clip-private;
+    in property <string> clip-private-hint;
+    in property <string> clip-clear-history;
+    in property <string> clip-clear-hint;
+    in property <string> clip-cleared;
+    in property <string> clip-clear-btn;
+    in property <string> clip-clear-all;
+    in property <string> clip-click-again;
+    in property <string> quick-paste;
+    in property <string> quick-paste-hint;
 }
 
 component CardTitle inherits Text {
@@ -200,6 +218,9 @@ export component SettingsWindow inherits Window {
     in property <[string]> shortcut-keys;
     in property <string> shortcut-preview;
     in property <string> shortcut-problem;
+    in property <[string]> quick-keys;
+    in property <string> quick-preview;
+    in property <string> quick-problem;
     // Music
     in property <bool> music-on;
     in property <bool> follow-music;
@@ -210,6 +231,13 @@ export component SettingsWindow inherits Window {
     // Weather
     in property <WeatherSettingsView> weather;
     in-out property <string> weather-search-query;
+    // Clipboard
+    in property <bool> clip-enabled;
+    in property <bool> clip-images;
+    in property <float> clip-max-value;
+    in property <string> clip-max-text;
+    in property <bool> clip-cleared;
+    in property <bool> clip-clear-armed;
     // About
     in property <string> version;
     in property <string> reset-label;
@@ -221,6 +249,7 @@ export component SettingsWindow inherits Window {
     in property <MusicView> stage-music;
     in property <WeatherView> stage-weather;
     in property <WeatherBadge> stage-weather-badge;
+    in property <ClipboardView> stage-clipboard;
     in property <[RailTab]> stage-tabs;
     in property <string> stage-settings-label;
     in property <length> stage-height: 150px;
@@ -241,6 +270,7 @@ export component SettingsWindow inherits Window {
     callback mascot-toggled(bool);
     callback startup-toggled(bool);
     callback shortcut-key(string, bool, bool, bool, bool) -> bool;
+    callback quick-shortcut-key(string, bool, bool, bool, bool) -> bool;
     callback glass-toggled(bool);
     callback glass-tint-changed(float);
     callback reset-clicked();
@@ -255,6 +285,10 @@ export component SettingsWindow inherits Window {
     callback weather-city-picked(int);
     callback weather-unit-picked(int);
     callback weather-refresh();
+    callback clip-enabled-toggled(bool);
+    callback clip-images-toggled(bool);
+    callback clip-max-changed(float);
+    callback clip-clear(bool);
 
     HorizontalLayout {
         // Sidebar
@@ -453,6 +487,7 @@ export component SettingsWindow inherits Window {
                                     music: root.stage-music;
                                     weather: root.stage-weather;
                                     weather-badge: root.stage-weather-badge;
+                                    clipboard: root.stage-clipboard;
                                     tabs: root.stage-tabs;
                                     settings-label: root.stage-settings-label;
                                 }
@@ -691,6 +726,27 @@ export component SettingsWindow inherits Window {
                                         }
                                     }
                                 }
+                                Row {
+                                    separator: true;
+                                    label: Tr.quick-paste;
+                                    hint: Tr.quick-paste-hint;
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        ShortcutRecorder {
+                                            keys: root.quick-keys;
+                                            prompt: Tr.rec-press;
+                                            off-text: Tr.rec-off;
+                                            preview: root.quick-preview;
+                                            key-event(text, ctrl, alt, shift, meta) => { return root.quick-shortcut-key(text, ctrl, alt, shift, meta); }
+                                        }
+                                        if root.quick-problem != "": Text {
+                                            text: root.quick-problem;
+                                            color: Look.danger;
+                                            font-size: 12px;
+                                            horizontal-alignment: right;
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -779,6 +835,42 @@ export component SettingsWindow inherits Window {
                             city-picked(i) => { root.weather-city-picked(i); }
                             unit-picked(i) => { root.weather-unit-picked(i); }
                             refresh => { root.weather-refresh(); }
+                        }
+
+                        if root.pane == 7: ClipboardSettingsPane {
+                            clip-enabled: root.clip-enabled;
+                            clip-images: root.clip-images;
+                            clip-max-value: root.clip-max-value;
+                            clip-max-text: root.clip-max-text;
+                            clip-cleared: root.clip-cleared;
+                            clip-clear-armed: root.clip-clear-armed;
+                            l-history: Tr.clip-history;
+                            l-history-hint: Tr.clip-history-hint;
+                            l-images: Tr.clip-images;
+                            l-images-hint: Tr.clip-images-hint;
+                            l-keep: Tr.clip-keep;
+                            l-privacy: Tr.clip-privacy;
+                            l-private: Tr.clip-private;
+                            l-private-hint: Tr.clip-private-hint;
+                            l-clear-history: Tr.clip-clear-history;
+                            l-clear-hint: Tr.clip-clear-hint;
+                            l-cleared: Tr.clip-cleared;
+                            l-clear: Tr.clip-clear-btn;
+                            l-clear-all: Tr.clip-clear-all;
+                            l-click-again: Tr.clip-click-again;
+                            l-quick-group: Tr.global-group;
+                            l-quick-paste: Tr.quick-paste;
+                            l-quick-paste-hint: Tr.quick-paste-hint;
+                            quick-keys: root.quick-keys;
+                            quick-preview: root.quick-preview;
+                            quick-problem: root.quick-problem;
+                            l-rec-press: Tr.rec-press;
+                            l-rec-off: Tr.rec-off;
+                            clip-enabled-toggled(v) => { root.clip-enabled-toggled(v); }
+                            clip-images-toggled(v) => { root.clip-images-toggled(v); }
+                            clip-max-changed(v) => { root.clip-max-changed(v); }
+                            clip-clear(all) => { root.clip-clear(all); }
+                            quick-shortcut-key(t, c, a, s, m) => { return root.quick-shortcut-key(t, c, a, s, m); }
                         }
 
                         if root.pane == 3: VerticalLayout {

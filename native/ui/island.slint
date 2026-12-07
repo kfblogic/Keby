@@ -2,6 +2,7 @@ import { PillView, PillStyle, HudView, ToastView } from "pill.slint";
 import { MusicView, RailTab } from "music.slint";
 import { CalendarView, TimerView } from "calendar.slint";
 import { WeatherView, WeatherBadge } from "weather.slint";
+import { ClipboardView } from "clipboard.slint";
 
 // The island window never resizes (same rule as the WebView version): it is as big as the
 // largest panel and the pill animates inside it. Sizes and colours come from Rust (island.rs).
@@ -21,6 +22,8 @@ export component IslandWindow inherits Window {
     in property <TimerView> timer;
     in property <WeatherView> weather;
     in property <WeatherBadge> weather-badge;
+    in property <ClipboardView> clipboard;
+    in-out property <string> clip-query;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -51,6 +54,19 @@ export component IslandWindow inherits Window {
     callback focus-window();
     callback weather-refresh();
     callback open-location-settings();
+    callback clip-search(string);
+    callback clip-focus-search();
+    callback clip-copy(int);
+    callback clip-drag(int);
+    callback clip-ocr(int);
+    callback clip-pin(int, bool);
+    callback clip-delete(int);
+    callback clip-clear();
+    callback clip-quick-key(string, bool, bool, bool) -> bool;
+
+    public function focus-clip-quick() {
+        pill-view.focus-clip-quick();
+    }
 
     title: "Keby Island";
     default-font-family: "Segoe UI";
@@ -60,7 +76,7 @@ export component IslandWindow inherits Window {
     width: root.win-width;
     height: root.win-height;
 
-    PillView {
+    pill-view := PillView {
         width: parent.width;
         height: parent.height;
         pill: root.pill;
@@ -76,6 +92,8 @@ export component IslandWindow inherits Window {
         timer: root.timer;
         weather: root.weather;
         weather-badge: root.weather-badge;
+        clipboard: root.clipboard;
+        clip-query <=> root.clip-query;
         tabs: root.tabs;
         tab: root.tab;
         settings-label: root.settings-label;
@@ -106,5 +124,14 @@ export component IslandWindow inherits Window {
         focus-window => { root.focus-window(); }
         weather-refresh => { root.weather-refresh(); }
         open-location-settings => { root.open-location-settings(); }
+        clip-search(q) => { root.clip-search(q); }
+        clip-focus-search => { root.clip-focus-search(); }
+        clip-copy(id) => { root.clip-copy(id); }
+        clip-drag(id) => { root.clip-drag(id); }
+        clip-ocr(id) => { root.clip-ocr(id); }
+        clip-pin(id, p) => { root.clip-pin(id, p); }
+        clip-delete(id) => { root.clip-delete(id); }
+        clip-clear => { root.clip-clear(); }
+        clip-quick-key(t, c, a, m) => { return root.clip-quick-key(t, c, a, m); }
     }
 }

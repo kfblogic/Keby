@@ -1,0 +1,640 @@
+// The Clipboard tab in the expanded island, and the Clipboard page in Settings (V2 look).
+import { Lamp } from "lamp.slint";
+import { Look, Card, Row, Toggle, SliderRow, Button, ShortcutRecorder } from "controls.slint";
+
+export struct ClipRow {
+    id: int,
+    // "text", "url", "image"
+    kind: string,
+    text: string,
+    has-thumb: bool,
+    thumb: image,
+    pinned: bool,
+    ago: string,
+    copied: bool,
+    reading: bool,
+    // 1..9 while quick-paste is open; 0 otherwise.
+    quick-num: int,
+}
+
+export struct ClipboardView {
+    enabled: bool,
+    quick: bool,
+    has-unpinned: bool,
+    empty: bool,
+    has-query: bool,
+    error: string,
+    items: [ClipRow],
+    l-off: string,
+    l-turn-on: string,
+    l-search: string,
+    l-clear: string,
+    l-clear-hint: string,
+    l-empty: string,
+    l-no-match: string,
+    l-copied: string,
+    l-pinned: string,
+    l-pin: string,
+    l-unpin: string,
+    l-ocr: string,
+    l-delete: string,
+    l-quick-hint: string,
+}
+
+component ActionIconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <color> ink;
+    in property <color> fg;
+    in property <bool> active: true;
+    in property <bool> highlighted: false;
+    out property <bool> hovered: area.has-hover;
+    callback clicked();
+
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: root.highlighted
+        ? root.fg.with-alpha(0.18)
+        : (area.has-hover && root.active ? root.ink.with-alpha(0.15) : transparent);
+    opacity: !root.active ? 0.45 : (root.highlighted || area.has-hover ? 1 : 0.65);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: root.fg;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    area := TouchArea {
+        enabled: root.active;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ClipItemRow inherits Rectangle {
+    in property <ClipRow> item;
+    in property <bool> quick;
+    in property <color> ink;
+    in property <color> light;
+    in property <string> l-copied;
+    in property <string> l-pinned;
+    in property <string> l-pin;
+    in property <string> l-unpin;
+    in property <string> l-ocr;
+    in property <string> l-delete;
+    callback copy-item(int);
+    callback drag-item(int);
+    callback ocr-item(int);
+    callback pin-item(int, bool);
+    callback delete-item(int);
+
+    property <bool> is-image: root.item.kind == "image";
+    property <bool> hovered: body-area.has-hover || ocr-btn.hovered || pin-btn.hovered || del-btn.hovered;
+    property <length> press-x: 0px;
+    property <length> press-y: 0px;
+    property <bool> dragged: false;
+
+    height: root.is-image ? 44px : 32px;
+    border-radius: 10px;
+    background: root.hovered ? root.ink.with-alpha(0.1) : transparent;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 8px;
+
+        if root.quick && root.item.quick-num > 0: Rectangle {
+            width: 18px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                border-radius: 5px;
+                background: root.light.with-alpha(0.22);
+                Text {
+                    text: root.item.quick-num;
+                    color: root.light;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Clickable / draggable main region.
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+
+            body-area := TouchArea {
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        root.press-x = self.mouse-x;
+                        root.press-y = self.mouse-y;
+                        root.dragged = false;
+                    } else if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                        if (!root.dragged) {
+                            root.copy-item(root.item.id);
+                        }
+                        root.dragged = false;
+                    }
+                }
+                moved => {
+                    if (self.pressed && !root.dragged) {
+                        if ((self.mouse-x - root.press-x) * (self.mouse-x - root.press-x)
+                            + (self.mouse-y - root.press-y) * (self.mouse-y - root.press-y) >= 16px * 1px) {
+                            root.dragged = true;
+                            root.drag-item(root.item.id);
+                        }
+                    }
+                }
+            }
+
+            if root.is-image: HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 60px;
+                    height: 36px;
+                    border-radius: 6px;
+                    clip: true;
+                    background: root.ink.with-alpha(0.08);
+                    if root.item.has-thumb: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.item.thumb;
+                        image-fit: contain;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.item.text;
+                    color: root.ink;
+                    opacity: 0.58;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            if !root.is-image: Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.item.text;
+                color: root.item.kind == "url" ? root.light : root.ink;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // Status label when idle; action icons on hover (or while OCR runs).
+        if !root.hovered && !root.item.reading: Text {
+            text: root.item.copied ? root.l-copied : (root.item.pinned ? root.l-pinned : root.item.ago);
+            color: root.item.copied ? root.light : root.ink;
+            opacity: root.item.copied ? 1 : 0.45;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+
+        HorizontalLayout {
+            visible: root.hovered || root.item.reading;
+            width: self.visible ? self.preferred-width : 0px;
+            spacing: 2px;
+
+            if root.item.copied: Text {
+                text: root.l-copied;
+                color: root.light;
+                font-size: 11px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            ocr-btn := ActionIconButton {
+                visible: root.is-image;
+                width: root.is-image ? 24px : 0px;
+                icon: "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 9h8M12 9v7";
+                label: root.l-ocr;
+                ink: root.ink;
+                fg: root.item.reading ? root.light : root.ink;
+                active: !root.item.reading;
+                highlighted: root.item.reading;
+                clicked => { root.ocr-item(root.item.id); }
+            }
+
+            pin-btn := ActionIconButton {
+                icon: "M12 17v5M9 3h6l-1 6 4 4H6l4-4z";
+                label: root.item.pinned ? root.l-unpin : root.l-pin;
+                ink: root.ink;
+                fg: root.item.pinned ? root.light : root.ink;
+                highlighted: root.item.pinned;
+                clicked => { root.pin-item(root.item.id, !root.item.pinned); }
+            }
+
+            del-btn := ActionIconButton {
+                icon: "M6 6l12 12M18 6L6 18";
+                label: root.l-delete;
+                ink: root.ink;
+                fg: root.ink;
+                clicked => { root.delete-item(root.item.id); }
+            }
+        }
+    }
+}
+
+// Clipboard history view inside the expanded island.
+export component ClipboardPanel inherits Rectangle {
+    in property <ClipboardView> c;
+    in property <color> ink;
+    in property <color> light;
+    in property <bool> mascot;
+    in property <string> mood: "hmm";
+    in-out property <string> query;
+    callback search-edited(string);
+    callback focus-search();
+    callback copy-item(int);
+    callback drag-item(int);
+    callback ocr-item(int);
+    callback pin-item(int, bool);
+    callback delete-item(int);
+    callback clear-unpinned();
+    callback open-settings();
+    // text, ctrl, alt, meta -> true when handled
+    callback quick-key(string, bool, bool, bool) -> bool;
+
+    public function focus-quick() {
+        quick-scope.focus();
+    }
+
+    quick-scope := FocusScope {
+        key-pressed(e) => {
+            if (!root.c.quick) {
+                return reject;
+            }
+            if (root.quick-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.meta)) {
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if !root.c.enabled: Rectangle {
+        border-width: 1px;
+        border-color: root.ink.with-alpha(0.15);
+        border-radius: 16px;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding-left: 16px;
+            padding-right: 16px;
+
+            if root.mascot: Rectangle {
+                height: 56px;
+                Lamp {
+                    x: (parent.width - self.width) / 2;
+                    size: 56px;
+                    mood: root.mood;
+                    light: root.light;
+                    text-color: root.ink;
+                }
+            }
+            Text {
+                text: root.c.l-off;
+                color: root.ink;
+                opacity: 0.6;
+                font-size: 14px;
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                height: 28px;
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    width: turn-on-label.preferred-width + 24px;
+                    border-radius: 14px;
+                    background: turn-on-area.has-hover ? root.ink.with-alpha(0.12) : root.ink.with-alpha(0.06);
+                    turn-on-label := Text {
+                        text: root.c.l-turn-on;
+                        color: root.ink;
+                        font-size: 12px;
+                    }
+                    turn-on-area := TouchArea {
+                        clicked => { root.open-settings(); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.c.enabled: VerticalLayout {
+        spacing: 6px;
+
+        // Search + Clear / Quick-paste hint
+        HorizontalLayout {
+            height: 28px;
+            spacing: 8px;
+
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 28px;
+                border-radius: 14px;
+                background: search-input.has-focus ? root.ink.with-alpha(0.15) : root.ink.with-alpha(0.1);
+
+                Path {
+                    x: 10px;
+                    y: 7px;
+                    width: 14px;
+                    height: 14px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M20 20l-4-4";
+                    stroke: root.ink;
+                    opacity: 0.6;
+                    stroke-width: 2px;
+                    stroke-line-cap: round;
+                }
+                search-input := TextInput {
+                    x: 30px;
+                    width: max(0px, parent.width - 40px);
+                    height: parent.height;
+                    text <=> root.query;
+                    color: root.ink;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    edited => { root.search-edited(self.text); }
+                    changed has-focus => {
+                        if (self.has-focus) {
+                            root.focus-search();
+                        }
+                    }
+                    key-pressed(e) => {
+                        if (e.text == "\u{001b}" && self.text != "") {
+                            self.text = "";
+                            root.search-edited("");
+                            return accept;
+                        }
+                        if (e.text == "\u{001b}" && root.c.quick) {
+                            if (root.quick-key(e.text, false, false, false)) {
+                                return accept;
+                            }
+                        }
+                        return reject;
+                    }
+                }
+                Text {
+                    x: 30px;
+                    height: parent.height;
+                    visible: search-input.text == "";
+                    text: root.c.l-search;
+                    color: root.ink;
+                    opacity: 0.5;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+
+            if root.c.quick: Rectangle {
+                height: 28px;
+                width: qhint.preferred-width + 16px;
+                border-radius: 14px;
+                background: root.light.with-alpha(0.18);
+                qhint := Text {
+                    text: root.c.l-quick-hint;
+                    color: root.light;
+                    font-size: 11px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+
+            if !root.c.quick && root.c.has-unpinned: Rectangle {
+                height: 28px;
+                width: clr-label.preferred-width + 16px;
+                border-radius: 14px;
+                background: clr-area.has-hover ? root.ink.with-alpha(0.12) : transparent;
+                clr-label := Text {
+                    text: root.c.l-clear;
+                    color: root.ink;
+                    opacity: clr-area.has-hover ? 1 : 0.6;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+                clr-area := TouchArea {
+                    clicked => { root.clear-unpinned(); }
+                }
+            }
+        }
+
+        if root.c.error != "": Text {
+            text: root.c.error;
+            color: #f87171;
+            font-size: 11px;
+            overflow: elide;
+        }
+
+        if root.c.empty: Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-color: root.ink.with-alpha(0.15);
+            border-radius: 16px;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                padding-left: 16px;
+                padding-right: 16px;
+
+                if root.mascot: Rectangle {
+                    height: 52px;
+                    Lamp {
+                        x: (parent.width - self.width) / 2;
+                        size: 52px;
+                        mood: "hmm";
+                        light: root.light;
+                        text-color: root.ink;
+                    }
+                }
+                Text {
+                    text: root.c.has-query ? root.c.l-no-match : root.c.l-empty;
+                    color: root.ink;
+                    opacity: 0.55;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if !root.c.empty: Rectangle {
+            vertical-stretch: 1;
+            list := Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+
+                VerticalLayout {
+                    width: root.width;
+                    spacing: 2px;
+                    alignment: start;
+
+                    for row in root.c.items: ClipItemRow {
+                        width: root.width;
+                        item: row;
+                        quick: root.c.quick;
+                        ink: root.ink;
+                        light: root.light;
+                        l-copied: root.c.l-copied;
+                        l-pinned: root.c.l-pinned;
+                        l-pin: root.c.l-pin;
+                        l-unpin: root.c.l-unpin;
+                        l-ocr: root.c.l-ocr;
+                        l-delete: root.c.l-delete;
+                        copy-item(id) => { root.copy-item(id); }
+                        drag-item(id) => { root.drag-item(id); }
+                        ocr-item(id) => { root.ocr-item(id); }
+                        pin-item(id, p) => { root.pin-item(id, p); }
+                        delete-item(id) => { root.delete-item(id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component SettingsCardTitle inherits Text {
+    color: Look.muted;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+// Clipboard page inside SettingsWindow, matching settings.slint & controls.slint.
+export component ClipboardSettingsPane inherits VerticalLayout {
+    in property <bool> clip-enabled;
+    in property <bool> clip-images;
+    in property <float> clip-max-value;
+    in property <string> clip-max-text;
+    in property <bool> clip-cleared;
+    in property <bool> clip-clear-armed;
+    in property <string> l-history;
+    in property <string> l-history-hint;
+    in property <string> l-images;
+    in property <string> l-images-hint;
+    in property <string> l-keep;
+    in property <string> l-privacy;
+    in property <string> l-private;
+    in property <string> l-private-hint;
+    in property <string> l-clear-history;
+    in property <string> l-clear-hint;
+    in property <string> l-cleared;
+    in property <string> l-clear;
+    in property <string> l-clear-all;
+    in property <string> l-click-again;
+    in property <string> l-quick-group;
+    in property <string> l-quick-paste;
+    in property <string> l-quick-paste-hint;
+    in property <[string]> quick-keys;
+    in property <string> quick-preview;
+    in property <string> quick-problem;
+    in property <string> l-rec-press;
+    in property <string> l-rec-off;
+
+    callback clip-enabled-toggled(bool);
+    callback clip-images-toggled(bool);
+    callback clip-max-changed(float);
+    callback clip-clear(bool);
+    callback quick-shortcut-key(string, bool, bool, bool, bool) -> bool;
+
+    spacing: 16px;
+
+    Card {
+        Row {
+            label: root.l-history;
+            hint: root.l-history-hint;
+            Toggle {
+                checked: root.clip-enabled;
+                toggled(v) => { root.clip-enabled-toggled(v); }
+            }
+        }
+        Row {
+            separator: true;
+            label: root.l-images;
+            hint: root.l-images-hint;
+            Toggle {
+                checked: root.clip-images;
+                toggled(v) => { root.clip-images-toggled(v); }
+            }
+        }
+        SliderRow {
+            separator: true;
+            label: root.l-keep;
+            value-text: root.clip-max-text;
+            minimum: 20;
+            maximum: 1000;
+            value: root.clip-max-value;
+            changed(v) => { root.clip-max-changed(v); }
+        }
+    }
+
+    SettingsCardTitle { text: root.l-quick-group; }
+    Card {
+        Row {
+            label: root.l-quick-paste;
+            hint: root.l-quick-paste-hint;
+            VerticalLayout {
+                spacing: 4px;
+                ShortcutRecorder {
+                    keys: root.quick-keys;
+                    prompt: root.l-rec-press;
+                    off-text: root.l-rec-off;
+                    preview: root.quick-preview;
+                    key-event(text, ctrl, alt, shift, meta) => { return root.quick-shortcut-key(text, ctrl, alt, shift, meta); }
+                }
+                if root.quick-problem != "": Text {
+                    text: root.quick-problem;
+                    color: Look.danger;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+    }
+
+    SettingsCardTitle { text: root.l-privacy; }
+    Card {
+        Row {
+            label: root.l-private;
+            hint: root.l-private-hint;
+        }
+        Row {
+            separator: true;
+            label: root.l-clear-history;
+            hint: root.clip-cleared ? root.l-cleared : root.l-clear-hint;
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: root.l-clear;
+                    clicked => { root.clip-clear(false); }
+                }
+                Button {
+                    text: root.clip-clear-armed ? root.l-click-again : root.l-clear-all;
+                    danger: root.clip-clear-armed;
+                    clicked => { root.clip-clear(true); }
+                }
+            }
+        }
+    }
+}

@@ -319,6 +319,58 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
         "set.refreshNow" => ("Refresh now", "Perbarui sekarang"),
         "set.sources" => ("Sources", "Sumber"),
         "set.sourcesHint" => ("Forecast and city search by Open-Meteo; place names by OpenStreetMap Nominatim.", "Ramalan dan cari kota dari Open-Meteo; nama tempat dari OpenStreetMap Nominatim."),
+        // Clipboard + Quick Paste + Settings > Clipboard (Feature 11)
+        "island.tab.clipboard" => ("Clipboard", "Clipboard"),
+        "clip.off" => ("Clipboard history is off", "Riwayat clipboard lagi mati"),
+        "clip.search" => ("Search clipboard…", "Cari clipboard…"),
+        "clip.clear" => ("Clear", "Bersihin"),
+        "clip.clearHint" => ("Clear history (keeps pinned items)", "Bersihin riwayat (yang di-pin tetap ada)"),
+        "clip.noMatch" => ("Nothing matches “{q}”", "Nggak ada yang cocok sama “{q}”"),
+        "clip.empty" => ("Copy anything and it shows up here", "Copy apa aja, nanti muncul di sini"),
+        "clip.ocr" => ("Copy text from image", "Copy teks dari gambar"),
+        "clip.ocrEmpty" => ("No text found in that image.", "Nggak ada teks yang kebaca di gambar itu."),
+        "clip.ocrNoLang" => ("Windows has no OCR language installed.", "Belum ada bahasa OCR yang kepasang di Windows."),
+        "clip.ocrTooBig" => ("That image is too large to read.", "Gambarnya terlalu besar buat dibaca."),
+        "clip.busy" => ("Clipboard is busy, try again.", "Clipboard lagi dipakai app lain, coba lagi."),
+        "clip.pasteFallback" => ("Copied. Press Ctrl+V to paste.", "Ke-copy. Tekan Ctrl+V buat paste."),
+        "clip.copied" => ("Copied", "Ke-copy"),
+        "clip.pinned" => ("Pinned", "Di-pin"),
+        "clip.pin" => ("Pin", "Pin"),
+        "clip.unpin" => ("Unpin", "Lepas pin"),
+        "clip.quickHint" => ("1-9 paste · Esc back", "1-9 paste · Esc balik"),
+        "time.now" => ("now", "barusan"),
+        "time.m" => ("{n}m", "{n}m"),
+        "time.h" => ("{n}h", "{n}j"),
+        "time.d" => ("{n}d", "{n}h"),
+        "toast.copied" => ("Copied", "Ke-copy"),
+        "toast.copiedImage" => ("Image copied · {size}", "Gambar ke-copy · {size}"),
+        "set.pane.clipboard" => ("Clipboard", "Clipboard"),
+        "set.clipHistory" => ("Keep clipboard history", "Simpen riwayat clipboard"),
+        "set.clipHistoryHint" => (
+            "Text, links and images you copy stay on this PC. Passwords from password managers are skipped.",
+            "Teks, link, sama gambar yang kamu copy disimpen di PC ini. Password dari pengelola password dilewatin.",
+        ),
+        "set.clipImages" => ("Include images", "Ikut simpen gambar"),
+        "set.clipImagesHint" => ("Screenshots and copied pictures", "Screenshot sama gambar yang di-copy"),
+        "set.keep" => ("Keep", "Simpen"),
+        "set.items" => ("{n} items", "{n} item"),
+        "set.privacy" => ("Privacy", "Privasi"),
+        "set.private" => ("Private content", "Konten privat"),
+        "set.privateHint" => (
+            "Passwords and hidden entries are skipped automatically. Everything stays on this PC.",
+            "Password sama entri tersembunyi otomatis dilewatin. Semuanya tetap di PC ini.",
+        ),
+        "set.clearHistory" => ("Clear history", "Bersihin riwayat"),
+        "set.cleared" => ("Cleared", "Udah dibersihin"),
+        "set.clearHint" => ("Clear keeps pinned items; Clear all removes everything.", "Bersihin nyisain yang di-pin; Hapus semua ngapus semuanya."),
+        "set.clear" => ("Clear", "Bersihin"),
+        "set.clearAll" => ("Clear all…", "Hapus semua…"),
+        "set.clickAgain" => ("Click again", "Klik sekali lagi"),
+        "set.quickPaste" => ("Quick paste", "Paste cepat"),
+        "set.quickPasteHint" => (
+            "Opens Clipboard with 1–9 so you can press a number to paste into the app you were in.",
+            "Ngebuka Clipboard pakai nomor 1–9 biar tinggal pencet angka buat paste ke app sebelumnya.",
+        ),
         _ => return None,
     })
 }
@@ -379,10 +431,17 @@ mod tests {
             "set.locationFailed", "set.locationOffHint", "set.openWindowsSettings", "set.notDetected", "set.locating",
             "set.units", "set.temperature", "set.city", "set.noCity", "set.searchCity", "set.noCityMatch",
             "set.lastUpdate", "set.notUpdated", "set.showingFrom", "set.refreshNow", "set.sources", "set.sourcesHint",
+            "island.tab.clipboard", "clip.off", "clip.search", "clip.clear", "clip.clearHint", "clip.noMatch",
+            "clip.empty", "clip.ocr", "clip.ocrEmpty", "clip.ocrNoLang", "clip.ocrTooBig", "clip.busy",
+            "clip.pasteFallback", "clip.copied", "clip.pinned", "clip.pin", "clip.unpin", "clip.quickHint",
+            "time.now", "time.m", "time.h", "time.d", "toast.copied", "toast.copiedImage",
+            "set.pane.clipboard", "set.clipHistory", "set.clipHistoryHint", "set.clipImages", "set.clipImagesHint",
+            "set.keep", "set.items", "set.privacy", "set.private", "set.privateHint", "set.clearHistory",
+            "set.cleared", "set.clearHint", "set.clear", "set.clearAll", "set.clickAgain", "set.quickPaste", "set.quickPasteHint",
         ] {
             let (en, id) = pair(key).unwrap();
             assert!(!en.is_empty() && !id.is_empty(), "{key}");
-            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}"] {
+            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}"] {
                 assert_eq!(en.contains(ph), id.contains(ph), "{key} {ph}");
             }
         }

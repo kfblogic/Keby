@@ -15,10 +15,10 @@ use std::{
 use slint::{CloseRequestResponse, Color, ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::{
-    autostart, clock,
+    autostart, clipboard, clock,
     db::Db,
     hotkey,
-    island::{toggle_island, Island},
+    island::{quick_paste_island, toggle_island, Island},
     mode::IslandMode,
     palette,
     recorder::{self, Recorded},
@@ -45,7 +45,7 @@ struct Pane {
     keywords: &'static str,
 }
 
-const PANES: [Pane; 7] = [
+const PANES: [Pane; 8] = [
     Pane {
         id: 0,
         title: "set.pane.appearance",
@@ -87,6 +87,13 @@ const PANES: [Pane; 7] = [
         group: "set.group.features",
         icon: weather::RAIL_ICON,
         keywords: "weather forecast temperature celsius fahrenheit city location open-meteo nominatim cuaca suhu kota lokasi ramalan",
+    },
+    Pane {
+        id: 7,
+        title: "set.pane.clipboard",
+        group: "set.group.features",
+        icon: "M8 4h8a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM7 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1",
+        keywords: "clipboard history copy paste quick image ocr pin clear riwayat salin tempel cepat gambar bersihin",
     },
     Pane {
         id: 3,
@@ -133,10 +140,17 @@ pub struct Deps {
     pub set_startup: fn(bool) -> Result<(), String>,
     /// `Err` is the accelerator another app already owns (empty when unknown).
     pub set_shortcut: fn(&str) -> Result<(), String>,
+    pub set_quick_shortcut: fn(&str) -> Result<(), String>,
 }
 
 fn real_set_shortcut(accel: &str) -> Result<(), String> {
-    hotkey::replace(vec![(accel.to_string(), toggle_island as fn())])
+    let quick = current().map(|s| s.quick_paste_shortcut).unwrap_or_default();
+    hotkey::replace(vec![(accel.to_string(), toggle_island as fn()), (quick, quick_paste_island as fn())])
+}
+
+fn real_set_quick_shortcut(accel: &str) -> Result<(), String> {
+    let toggle = current().map(|s| s.shortcut).unwrap_or_default();
+    hotkey::replace(vec![(toggle, toggle_island as fn()), (accel.to_string(), quick_paste_island as fn())])
 }
 
 struct Window {
@@ -149,9 +163,15 @@ struct Window {
     /// While the shortcut recorder is open: the modifiers held, and why the last key was refused.
     preview: RefCell<String>,
     problem: RefCell<String>,
+    quick_preview: RefCell<String>,
+    quick_problem: RefCell<String>,
     reset_armed: Cell<bool>,
+    clip_cleared: Cell<bool>,
+    clip_clear_armed: Cell<bool>,
     save_timer: Timer,
     reset_timer: Timer,
+    clip_clear_timer: Timer,
+    clip_cleared_timer: Timer,
     weather_query: RefCell<String>,
     weather_results: RefCell<Option<Vec<Place>>>,
     weather_search_error: RefCell<Option<String>>,
@@ -166,7 +186,14 @@ thread_local! {
 }
 
 pub fn init(db: Option<Arc<Db>>, placement: SharedPlacement) {
-    init_with(Deps { db, placement, startup_is_on: autostart::is_enabled, set_startup: autostart::set_enabled, set_shortcut: real_set_shortcut });
+    init_with(Deps {
+        db,
+        placement,
+        startup_is_on: autostart::is_enabled,
+        set_startup: autostart::set_enabled,
+        set_shortcut: real_set_shortcut,
+        set_quick_shortcut: real_set_quick_shortcut,
+    });
 }
 
 pub fn init_with(deps: Deps) {
@@ -310,14 +337,19 @@ fn is_hex(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
 }
 
-/// A key pressed in the shortcut recorder. True when the recording is over.
-fn shortcut_key(text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+/// A key pressed in a shortcut recorder. True when the recording is over.
+fn record_shortcut(quick: bool, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
     let Some(deps) = deps() else { return true };
     let lang = current().map_or(Language::En, |s| s.language);
     let set = |preview: &str, problem: &str| {
         with(|w| {
-            *w.preview.borrow_mut() = preview.to_string();
-            *w.problem.borrow_mut() = problem.to_string();
+            if quick {
+                *w.quick_preview.borrow_mut() = preview.to_string();
+                *w.quick_problem.borrow_mut() = problem.to_string();
+            } else {
+                *w.preview.borrow_mut() = preview.to_string();
+                *w.problem.borrow_mut() = problem.to_string();
+            }
             w.refresh();
         })
     };
@@ -336,10 +368,17 @@ fn shortcut_key(text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> b
         }
         outcome @ (Recorded::Ok(_) | Recorded::Off) => {
             let accel = if let Recorded::Ok(a) = outcome { a } else { String::new() };
-            match (deps.set_shortcut)(&accel) {
+            let res = if quick { (deps.set_quick_shortcut)(&accel) } else { (deps.set_shortcut)(&accel) };
+            match res {
                 Ok(()) => {
                     set("", "");
-                    commit(|s| s.shortcut = accel);
+                    commit(|s| {
+                        if quick {
+                            s.quick_paste_shortcut = accel;
+                        } else {
+                            s.shortcut = accel;
+                        }
+                    });
                 }
                 Err(taken) => {
                     let name = if taken.is_empty() { accel } else { taken };
@@ -349,6 +388,54 @@ fn shortcut_key(text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> b
             true
         }
     }
+}
+
+fn shortcut_key(text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+    record_shortcut(false, text, ctrl, alt, shift, meta)
+}
+
+fn quick_shortcut_key(text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> bool {
+    record_shortcut(true, text, ctrl, alt, shift, meta)
+}
+
+fn clip_clear_clicked(include_pinned: bool) {
+    let Some(deps) = deps() else { return };
+    let armed = WINDOW.with(|w| w.borrow().as_ref().is_some_and(|w| w.clip_clear_armed.get()));
+    if include_pinned && !armed {
+        with(|w| {
+            w.clip_clear_armed.set(true);
+            w.clip_clear_timer.start(TimerMode::SingleShot, RESET_ARMED, || {
+                with(|w| {
+                    w.clip_clear_armed.set(false);
+                    w.refresh();
+                })
+            });
+            w.refresh();
+        });
+        return;
+    }
+    with(|w| {
+        w.clip_clear_armed.set(false);
+        w.clip_clear_timer.stop();
+    });
+    if let Some(db) = deps.db.as_deref() {
+        if let Err(e) = clipboard::clear(db, include_pinned) {
+            let lang = current().map_or(Language::En, |s| s.language);
+            fail(tv(lang, "set.applyFailed", &[("error", &e)]));
+            return;
+        }
+    }
+    Island::with(|i| i.clipboard_reload());
+    with(|w| {
+        w.clip_cleared.set(true);
+        w.clip_cleared_timer.start(TimerMode::SingleShot, Duration::from_secs(2), || {
+            with(|w| {
+                w.clip_cleared.set(false);
+                w.refresh();
+            })
+        });
+        w.refresh();
+    });
 }
 
 /// The startup switch: the Run entry first, and the setting only when that worked.
@@ -384,6 +471,9 @@ fn reset_clicked() {
     // Like the Tauri app's reset: the shortcut and the startup entry follow the defaults too.
     if let Err(taken) = (deps.set_shortcut)(&defaults.shortcut) {
         log::warn!("reset: couldn't register {} ({taken})", defaults.shortcut);
+    }
+    if let Err(taken) = (deps.set_quick_shortcut)(&defaults.quick_paste_shortcut) {
+        log::warn!("reset: couldn't register {} ({taken})", defaults.quick_paste_shortcut);
     }
     if let Err(e) = (deps.set_startup)(defaults.launch_at_startup) {
         log::warn!("reset: startup entry: {e}");
@@ -518,8 +608,15 @@ fn build() -> Result<Rc<Window>, slint::PlatformError> {
         });
     });
 
+    // Clipboard
+    ui.on_clip_enabled_toggled(|v| commit(|s| s.clipboard_enabled = v));
+    ui.on_clip_images_toggled(|v| commit(|s| s.clipboard_images = v));
+    ui.on_clip_max_changed(|v| commit(|s| s.clipboard_max_items = to_step(v, 10.0) as u32));
+    ui.on_clip_clear(clip_clear_clicked);
+
     // Shortcuts, About
     ui.on_shortcut_key(|text, ctrl, alt, shift, meta| shortcut_key(&text, ctrl, alt, shift, meta));
+    ui.on_quick_shortcut_key(|text, ctrl, alt, shift, meta| quick_shortcut_key(&text, ctrl, alt, shift, meta));
     ui.on_reset_clicked(reset_clicked);
 
     ui.window().on_close_requested(|| {
@@ -537,9 +634,15 @@ fn build() -> Result<Rc<Window>, slint::PlatformError> {
         error: RefCell::new(String::new()),
         preview: RefCell::new(String::new()),
         problem: RefCell::new(String::new()),
+        quick_preview: RefCell::new(String::new()),
+        quick_problem: RefCell::new(String::new()),
         reset_armed: Cell::new(false),
+        clip_cleared: Cell::new(false),
+        clip_clear_armed: Cell::new(false),
         save_timer: Timer::default(),
         reset_timer: Timer::default(),
+        clip_clear_timer: Timer::default(),
+        clip_cleared_timer: Timer::default(),
         weather_query: RefCell::new(String::new()),
         weather_results: RefCell::new(None),
         weather_search_error: RefCell::new(None),
@@ -634,6 +737,9 @@ impl Window {
         ui.set_shortcut_keys(options(recorder::keys(&s.shortcut)));
         ui.set_shortcut_preview(self.preview.borrow().as_str().into());
         ui.set_shortcut_problem(self.problem.borrow().as_str().into());
+        ui.set_quick_keys(options(recorder::keys(&s.quick_paste_shortcut)));
+        ui.set_quick_preview(self.quick_preview.borrow().as_str().into());
+        ui.set_quick_problem(self.quick_problem.borrow().as_str().into());
 
         // Music
         ui.set_music_on(s.music_enabled);
@@ -656,6 +762,14 @@ impl Window {
         });
         ui.set_weather(w_view);
 
+        // Clipboard
+        ui.set_clip_enabled(s.clipboard_enabled);
+        ui.set_clip_images(s.clipboard_images);
+        ui.set_clip_max_value(s.clipboard_max_items as f32);
+        ui.set_clip_max_text(tv(lang, "set.items", &[("n", &s.clipboard_max_items.to_string())]).into());
+        ui.set_clip_cleared(self.clip_cleared.get());
+        ui.set_clip_clear_armed(self.clip_clear_armed.get());
+
         // About
         ui.set_version(env!("CARGO_PKG_VERSION").into());
         ui.set_reset_armed(self.reset_armed.get());
@@ -671,6 +785,7 @@ impl Window {
         ui.set_stage_music(stage.music);
         ui.set_stage_weather(stage.weather);
         ui.set_stage_weather_badge(stage.weather_badge);
+        ui.set_stage_clipboard(stage.clipboard);
         ui.set_stage_tabs(stage.tabs);
         ui.set_stage_settings_label(stage.settings_label);
         let now = clock::now();
@@ -759,6 +874,22 @@ impl Window {
         tr.set_last_update(t(lang, "set.lastUpdate").into());
         tr.set_sources(t(lang, "set.sources").into());
         tr.set_sources_hint(t(lang, "set.sourcesHint").into());
+        tr.set_clip_history(t(lang, "set.clipHistory").into());
+        tr.set_clip_history_hint(t(lang, "set.clipHistoryHint").into());
+        tr.set_clip_images(t(lang, "set.clipImages").into());
+        tr.set_clip_images_hint(t(lang, "set.clipImagesHint").into());
+        tr.set_clip_keep(t(lang, "set.keep").into());
+        tr.set_clip_privacy(t(lang, "set.privacy").into());
+        tr.set_clip_private(t(lang, "set.private").into());
+        tr.set_clip_private_hint(t(lang, "set.privateHint").into());
+        tr.set_clip_clear_history(t(lang, "set.clearHistory").into());
+        tr.set_clip_clear_hint(t(lang, "set.clearHint").into());
+        tr.set_clip_cleared(t(lang, "set.cleared").into());
+        tr.set_clip_clear_btn(t(lang, "set.clear").into());
+        tr.set_clip_clear_all(t(lang, "set.clearAll").into());
+        tr.set_clip_click_again(t(lang, "set.clickAgain").into());
+        tr.set_quick_paste(t(lang, "set.quickPaste").into());
+        tr.set_quick_paste_hint(t(lang, "set.quickPasteHint").into());
     }
 }
 
@@ -817,7 +948,7 @@ mod tests {
             }
             assert!(!p.icon.is_empty() && !p.keywords.is_empty());
         }
-        assert_eq!(PANES.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 1, 2, 4, 5, 6, 3]);
+        assert_eq!(PANES.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 1, 2, 4, 5, 6, 7, 3]);
     }
 
     // The three things that touch Windows, replaced for the tests.
@@ -853,7 +984,7 @@ mod tests {
         // Kept alive for the whole test: the island holds only a weak handle.
         std::mem::forget(island);
         let placement: SharedPlacement = Default::default();
-        init_with(Deps { db: Some(db.clone()), placement: placement.clone(), startup_is_on, set_startup, set_shortcut });
+        init_with(Deps { db: Some(db.clone()), placement: placement.clone(), startup_is_on, set_startup, set_shortcut, set_quick_shortcut: set_shortcut });
         open();
         (db, placement)
     }
@@ -903,8 +1034,8 @@ mod tests {
         let (_db, _) = start();
         with(|w| {
             assert_eq!(w.ui.get_pane_title(), "Appearance");
-            // The sidebar: Island has three pages, Features three (Music, Lyrics, Weather), Keby one.
-            assert_eq!(w.ui.get_nav().iter().map(|g| g.items.row_count()).collect::<Vec<_>>(), [3, 3, 1]);
+            // The sidebar: Island has three pages, Features four (Music, Lyrics, Weather, Clipboard), Keby one.
+            assert_eq!(w.ui.get_nav().iter().map(|g| g.items.row_count()).collect::<Vec<_>>(), [3, 4, 1]);
             w.ui.invoke_nav_picked(1);
             assert_eq!((w.ui.get_pane(), w.ui.get_pane_title().as_str()), (1, "Behavior"));
             w.ui.invoke_language_picked(1);
@@ -1006,6 +1137,41 @@ mod tests {
         assert_eq!(s.weather_unit, TempUnit::F);
         assert!(!s.weather_auto_location && !s.weather_enabled);
         assert_eq!(s.weather_place.as_ref().map(|p| p.name.as_str()), Some("Bandung"));
+    }
+
+    #[test]
+    fn the_clipboard_page_updates_options_and_clears_history() {
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (db, _) = start();
+        clipboard::record(&db, clipboard::Kind::Text, "keep me", "h-keep", None).unwrap();
+        let id_keep = clipboard::list(&db, "").unwrap()[0].id;
+        clipboard::set_pinned(&db, id_keep, true).unwrap();
+        clipboard::record(&db, clipboard::Kind::Text, "drop me", "h-drop", None).unwrap();
+
+        with(|w| {
+            w.ui.invoke_nav_picked(7);
+            assert_eq!(w.ui.get_pane_title(), "Clipboard");
+            w.ui.invoke_clip_enabled_toggled(false);
+            w.ui.invoke_clip_images_toggled(false);
+            w.ui.invoke_clip_max_changed(120.0);
+            assert_eq!(w.ui.get_clip_max_text(), "120 items");
+
+            w.ui.invoke_clip_clear(false);
+            assert_eq!(clipboard::list(&db, "").unwrap().len(), 1);
+
+            w.ui.invoke_clip_clear(true);
+            assert!(w.ui.get_clip_clear_armed());
+            assert_eq!(clipboard::list(&db, "").unwrap().len(), 1);
+            w.ui.invoke_clip_clear(true);
+            assert!(!w.ui.get_clip_clear_armed());
+            assert!(clipboard::list(&db, "").unwrap().is_empty());
+
+            assert!(w.ui.invoke_quick_shortcut_key("b".into(), true, true, false, false));
+        });
+        let s = current().unwrap();
+        assert!(!s.clipboard_enabled && !s.clipboard_images);
+        assert_eq!(s.clipboard_max_items, 120);
+        assert_eq!(s.quick_paste_shortcut, "Ctrl+Alt+B");
     }
 
     #[test]

@@ -16,6 +16,7 @@ use std::{
 use slint::{Color, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode};
 
 use crate::{
+    clipboard::{self, Captured, ClipboardState},
     clock,
     db::Db,
     hud::{self, Hud},
@@ -31,7 +32,8 @@ use crate::{
     tasks::{self, CalendarState, Phase, TasksMsg, TimerEngine, BREAK_MIN, FOCUS_MIN, TAB_CALENDAR, TAB_TIMER, TOAST_MS},
     volume::{self, Volume},
     weather::{self, WeatherState},
-    CalendarView, HudView, IslandWindow, MusicView, PillStyle, RailTab, TimerView, ToastView, WeatherBadge, WeatherSettingsView, WeatherView,
+    win, CalendarView, ClipboardView, HudView, IslandWindow, MusicView, PillStyle, RailTab, TimerView, ToastView, WeatherBadge,
+    WeatherSettingsView, WeatherView,
 };
 
 // Same delays as useIsland.ts: a passing cursor doesn't open it, a brief exit doesn't close it.
@@ -87,6 +89,11 @@ fn top_gap(s: &Settings) -> f64 {
 /// The toggle hotkey's action (runs on the UI thread).
 pub fn toggle_island() {
     Island::with(|i| i.toggle());
+}
+
+/// The quick-paste hotkey's action (runs on the UI thread).
+pub fn quick_paste_island() {
+    Island::with(|i| i.quick_open());
 }
 
 /// What the pill looks like for these settings, in `mode` at scale `k`. The island and the preview
@@ -145,6 +152,7 @@ pub struct Stage {
     pub timer: TimerView,
     pub weather: WeatherView,
     pub weather_badge: WeatherBadge,
+    pub clipboard: ClipboardView,
     pub tabs: ModelRc<RailTab>,
     pub settings_label: SharedString,
 }
@@ -168,7 +176,10 @@ pub struct Island {
     calendar: RefCell<CalendarState>,
     timer: RefCell<TimerEngine>,
     weather: RefCell<WeatherState>,
+    clipboard: RefCell<ClipboardState>,
+    clip_config: clipboard::Config,
     toast: RefCell<Option<ToastState>>,
+    clip_search_focused: Cell<bool>,
     /// The view open in the panel (a rail tab's id).
     tab: Cell<i32>,
     mode: Cell<IslandMode>,
@@ -183,6 +194,7 @@ pub struct Island {
     hud_timer: Timer,
     toast_timer: Timer,
     peek_timer: Timer,
+    copy_flash_timer: Timer,
     sleep_timer: Timer,
     clock_timer: Timer,
     progress_timer: Timer,
@@ -201,6 +213,7 @@ impl Island {
             problem: (!settings.weather_enabled).then_some(weather::Problem::Disabled),
             refreshing: false,
         };
+        let clip_config = clipboard::Config::from_settings(&settings);
         let island = Rc::new(Self {
             ui: ui.as_weak(),
             db,
@@ -210,7 +223,10 @@ impl Island {
             calendar: RefCell::new(cal),
             timer: RefCell::default(),
             weather: RefCell::new(weather_state),
+            clipboard: RefCell::default(),
+            clip_config,
             toast: RefCell::default(),
+            clip_search_focused: Cell::new(false),
             settings: RefCell::new(settings),
             media: RefCell::default(),
             tab: Cell::new(0),
@@ -224,6 +240,7 @@ impl Island {
             hud_timer: Timer::default(),
             toast_timer: Timer::default(),
             peek_timer: Timer::default(),
+            copy_flash_timer: Timer::default(),
             sleep_timer: Timer::default(),
             clock_timer: Timer::default(),
             progress_timer: Timer::default(),
@@ -263,6 +280,20 @@ impl Island {
         ui.on_open_location_settings(|| {
             let _ = weather::open_location_settings();
         });
+        ui.on_clip_search(|q| Island::with(|i| i.clipboard_search(&q)));
+        ui.on_clip_focus_search(|| Island::with(|i| i.clipboard_focus_search()));
+        ui.on_clip_copy(|id| Island::with(|i| i.clipboard_copy(id as i64)));
+        ui.on_clip_drag(|id| Island::with(|i| i.clipboard_drag(id as i64)));
+        ui.on_clip_ocr(|id| Island::with(|i| i.clipboard_ocr(id as i64)));
+        ui.on_clip_pin(|id, pinned| Island::with(|i| i.clipboard_pin(id as i64, pinned)));
+        ui.on_clip_delete(|id| Island::with(|i| i.clipboard_delete(id as i64)));
+        ui.on_clip_clear(|| Island::with(|i| i.clipboard_clear()));
+        ui.on_clip_quick_key(|text, ctrl, alt, meta| {
+            let mut handled = false;
+            Island::with(|i| handled = i.clipboard_quick_key(&text, ctrl, alt, meta));
+            handled
+        });
+        island.refresh_clipboard_list();
         island.tick_clock();
         island.clock_timer.start(TimerMode::Repeated, Duration::from_secs(1), || Island::with(|i| i.tick_clock()));
         island.wake();
@@ -306,9 +337,11 @@ impl Island {
             }
         }
         *self.settings.borrow_mut() = settings;
+        self.clip_config.apply(&self.settings.borrow());
         if refetch && self.settings.borrow().weather_enabled {
             weather::wake(&self.settings.borrow());
         }
+        self.refresh_clipboard_list();
         self.tick_clock();
         self.sync_lyrics();
         self.apply();
@@ -332,6 +365,22 @@ impl Island {
 
     fn go(&self, next: IslandMode) {
         if next != self.mode.get() {
+            if next == IslandMode::Compact {
+                let was_quick = {
+                    let mut c = self.clipboard.borrow_mut();
+                    let q = c.quick;
+                    c.quick = false;
+                    q
+                };
+                let was_search = self.clip_search_focused.replace(false);
+                if let Some(hwnd) = self.ui.upgrade().and_then(|u| win::hwnd_of(u.window())) {
+                    if was_quick {
+                        clipboard::quick_cancel(hwnd);
+                    } else if was_search {
+                        clipboard::set_activatable(hwnd, false);
+                    }
+                }
+            }
             self.mode.set(next);
             self.wake();
             self.apply();
@@ -505,7 +554,7 @@ impl Island {
 
     fn apply(&self) {
         let stage = self.stage(self.mode.get());
-        let (playing, asleep, hud_active, weather_err, weather_load) = {
+        let (playing, asleep, hud_active, toast_active, weather_err, weather_load, clip_reading) = {
             let s = self.settings.borrow();
             let m = self.media.borrow();
             let w = self.weather.borrow();
@@ -513,8 +562,10 @@ impl Island {
                 m.playing(&s),
                 self.asleep.get(),
                 self.hud.borrow().is_some(),
+                self.toast.borrow().is_some(),
                 weather::is_failed(&s, &w),
                 weather::is_loading(&s, &w),
+                self.clipboard.borrow().reading_id.is_some(),
             )
         };
         // The gap above a floating pill counts as part of it for the cursor: the screen edge stays a target.
@@ -530,6 +581,7 @@ impl Island {
         ui.set_timer(stage.timer);
         ui.set_weather(stage.weather);
         ui.set_weather_badge(stage.weather_badge);
+        ui.set_clipboard(stage.clipboard);
         ui.set_tabs(stage.tabs);
         ui.set_tab(self.tab.get());
         ui.set_settings_label(stage.settings_label);
@@ -537,8 +589,9 @@ impl Island {
             pick_mood(MoodInput {
                 playing,
                 hud: hud_active,
+                toast: toast_active,
                 error: weather_err,
-                loading: weather_load,
+                loading: weather_load || clip_reading,
                 ..MoodInput::new(self.mode.get(), asleep)
             })
             .name()
@@ -548,6 +601,9 @@ impl Island {
 
     /// The cursor entered or left the pill. Restarting the timer cancels the pending change.
     pub fn hover(self: &Rc<Self>, inside: bool) {
+        if !inside && clipboard::DRAGGING_OUT.load(Ordering::Relaxed) {
+            return;
+        }
         self.hovered.set(inside);
         if inside {
             self.peeking.set(false);
@@ -555,7 +611,7 @@ impl Island {
         }
         let (island, event) = (self.clone(), if inside { IslandEvent::HoverEnter } else { IslandEvent::HoverLeave });
         self.hover_timer.start(TimerMode::SingleShot, if inside { HOVER_OPEN } else { HOVER_CLOSE }, move || {
-            if !inside && island.peeking.get() {
+            if !inside && (island.peeking.get() || clipboard::DRAGGING_OUT.load(Ordering::Relaxed)) {
                 return;
             }
             island.go(next_mode(island.mode.get(), event));
@@ -575,6 +631,210 @@ impl Island {
 
     pub fn start_weather(&self) {
         weather::start(self.db.clone(), &self.settings.borrow());
+    }
+
+    pub fn start_clipboard(&self) {
+        clipboard::start(self.db.clone(), self.clip_config.clone());
+    }
+
+    fn refresh_clipboard_list(&self) {
+        let Some(db) = self.db.as_deref() else { return };
+        let query = self.clipboard.borrow().query.clone();
+        match clipboard::list(db, &query) {
+            Ok(items) => {
+                let mut c = self.clipboard.borrow_mut();
+                c.items = items;
+                c.error.clear();
+                clipboard::sync_thumbs(&mut c);
+            }
+            Err(e) => {
+                self.clipboard.borrow_mut().error = e;
+            }
+        }
+    }
+
+    pub fn clipboard_reload(&self) {
+        self.refresh_clipboard_list();
+        self.apply();
+    }
+
+    pub fn clipboard_captured(&self, captured: Captured) {
+        let lang = self.settings.borrow().language;
+        let tv = clipboard::toast_view(lang, Some(&captured));
+        let icon = if captured.kind == clipboard::Kind::Image { "image" } else { "copy" };
+        self.show_toast(icon, tv.text.to_string());
+        self.refresh_clipboard_list();
+        self.apply();
+    }
+
+    pub fn clipboard_error(&self, message: String) {
+        self.clipboard.borrow_mut().error = message;
+        self.apply();
+    }
+
+    fn clipboard_search(&self, query: &str) {
+        self.clipboard.borrow_mut().query = query.to_string();
+        self.refresh_clipboard_list();
+        self.apply();
+    }
+
+    fn clipboard_focus_search(&self) {
+        self.clip_search_focused.set(true);
+        if let Some(hwnd) = self.ui.upgrade().and_then(|u| win::hwnd_of(u.window())) {
+            clipboard::set_activatable(hwnd, true);
+        }
+    }
+
+    fn flash_copied(&self, id: i64) {
+        self.clipboard.borrow_mut().copied_id = Some(id);
+        self.apply();
+        self.copy_flash_timer.start(TimerMode::SingleShot, Duration::from_millis(1200), || {
+            Island::with(|i| {
+                i.clipboard.borrow_mut().copied_id = None;
+                i.apply();
+            });
+        });
+    }
+
+    fn clipboard_copy(&self, id: i64) {
+        let Some(db) = self.db.as_deref() else { return };
+        let lang = self.settings.borrow().language;
+        match clipboard::put_on_clipboard(db, id, lang) {
+            Ok(()) => {
+                self.clipboard.borrow_mut().error.clear();
+                self.flash_copied(id);
+            }
+            Err(e) => {
+                self.clipboard.borrow_mut().error = e;
+                self.apply();
+            }
+        }
+    }
+
+    fn clipboard_drag(&self, id: i64) {
+        let Some(db) = self.db.as_deref() else { return };
+        let Some(hwnd) = self.ui.upgrade().and_then(|u| win::hwnd_of(u.window())) else { return };
+        let lang = self.settings.borrow().language;
+        if let Err(e) = clipboard::drag_out(hwnd.0 as isize, db, id, lang) {
+            self.clipboard.borrow_mut().error = e;
+            self.apply();
+        }
+    }
+
+    fn clipboard_ocr(&self, id: i64) {
+        let Some(db) = self.db.clone() else { return };
+        {
+            let mut c = self.clipboard.borrow_mut();
+            if c.reading_id.is_some() {
+                return;
+            }
+            c.reading_id = Some(id);
+            c.error.clear();
+        }
+        let lang = self.settings.borrow().language;
+        self.apply();
+        clipboard::ocr_async(db, id, lang);
+    }
+
+    pub fn clipboard_ocr_done(&self, id: i64, res: Result<String, String>) {
+        {
+            let mut c = self.clipboard.borrow_mut();
+            if c.reading_id == Some(id) {
+                c.reading_id = None;
+            }
+            match res {
+                Ok(_) => {
+                    c.error.clear();
+                    c.copied_id = Some(id);
+                }
+                Err(e) => c.error = e,
+            }
+        }
+        self.refresh_clipboard_list();
+        self.apply();
+        if self.clipboard.borrow().copied_id == Some(id) {
+            self.copy_flash_timer.start(TimerMode::SingleShot, Duration::from_millis(1200), || {
+                Island::with(|i| {
+                    i.clipboard.borrow_mut().copied_id = None;
+                    i.apply();
+                });
+            });
+        }
+    }
+
+    fn clipboard_pin(&self, id: i64, pinned: bool) {
+        let Some(db) = self.db.as_deref() else { return };
+        if let Err(e) = clipboard::set_pinned(db, id, pinned) {
+            self.clipboard.borrow_mut().error = e;
+            self.apply();
+            return;
+        }
+        self.refresh_clipboard_list();
+        self.apply();
+    }
+
+    fn clipboard_delete(&self, id: i64) {
+        let Some(db) = self.db.as_deref() else { return };
+        if let Err(e) = clipboard::delete(db, id) {
+            self.clipboard.borrow_mut().error = e;
+            self.apply();
+            return;
+        }
+        self.refresh_clipboard_list();
+        self.apply();
+    }
+
+    fn clipboard_clear(&self) {
+        let Some(db) = self.db.as_deref() else { return };
+        if let Err(e) = clipboard::clear(db, false) {
+            self.clipboard.borrow_mut().error = e;
+            self.apply();
+            return;
+        }
+        self.refresh_clipboard_list();
+        self.apply();
+    }
+
+    pub fn quick_open(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let Some(hwnd) = win::hwnd_of(ui.window()) else { return };
+        if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd).as_bool() } {
+            return;
+        }
+        clipboard::remember_target(hwnd);
+        clipboard::set_activatable(hwnd, true);
+        self.tab.set(1);
+        self.clipboard.borrow_mut().quick = true;
+        self.refresh_clipboard_list();
+        self.go(IslandMode::Expanded);
+        self.apply();
+        ui.invoke_focus_clip_quick();
+    }
+
+    fn clipboard_quick_key(&self, text: &str, ctrl: bool, alt: bool, meta: bool) -> bool {
+        if !self.clipboard.borrow().quick {
+            return false;
+        }
+        if clipboard::is_escape(text) {
+            self.go(IslandMode::Compact);
+            return true;
+        }
+        let Some(idx) = clipboard::quick_index(text, ctrl, alt, meta) else {
+            return false;
+        };
+        let id = self.clipboard.borrow().items.get(idx).map(|item| item.id);
+        let Some(id) = id else { return true };
+        self.clipboard.borrow_mut().quick = false;
+        self.mode.set(IslandMode::Compact);
+        self.apply();
+        if let (Some(db), Some(hwnd)) = (self.db.clone(), self.ui.upgrade().and_then(|u| win::hwnd_of(u.window()))) {
+            let lang = self.settings.borrow().language;
+            if let Err(e) = clipboard::quick_paste(db, hwnd, id, lang) {
+                self.clipboard.borrow_mut().error = e;
+                self.apply();
+            }
+        }
+        true
     }
 
     pub fn refresh_weather(&self) {
@@ -817,6 +1077,7 @@ impl Island {
             timer: self.timer.borrow().view(s.language, tasks::now_ms()),
             weather: weather::view(&s, &w, weather::now_secs()),
             weather_badge: weather::badge(&s, &w),
+            clipboard: clipboard::view(&s, &self.clipboard.borrow(), clipboard::now_secs()),
             tabs: music::tabs(s.language),
             settings_label: t(s.language, "island.settings").into(),
         }

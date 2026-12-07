@@ -3,6 +3,7 @@
 use std::sync::{Arc, RwLock};
 
 mod autostart;
+mod clipboard;
 mod clock;
 mod db;
 mod foreground;
@@ -66,16 +67,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         offset: settings.position_offset,
         scale: settings.scale.factor(),
     }));
-    let (language, shortcut) = (settings.language, settings.shortcut.clone());
+    let (language, shortcut, quick_paste_shortcut) = (settings.language, settings.shortcut.clone(), settings.quick_paste_shortcut.clone());
     let pill = island::Island::install(&ui, settings, db.clone());
     watch::start(&ui, pill, placement.clone());
     settings_window::init(db, placement);
     tray::install(language)?;
-    hotkey::start(vec![(shortcut, island::toggle_island)]);
+    hotkey::start(vec![(shortcut, island::toggle_island), (quick_paste_shortcut, island::quick_paste_island)]);
     island::Island::with(|i| {
         i.start_media();
         i.start_hud();
         i.start_weather();
+        i.start_clipboard();
     });
     log::info!("Keby Island (native) started");
 

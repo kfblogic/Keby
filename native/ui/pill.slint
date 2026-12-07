@@ -2,6 +2,7 @@ import { Lamp } from "lamp.slint";
 import { MusicView, RailTab, NowPlayingRow, MusicPanel, Rail } from "music.slint";
 import { CalendarView, TimerView, CalendarPanel, TimerPanel, TimerPillRow } from "calendar.slint";
 import { WeatherView, WeatherBadge, WeatherIdleChip, WeatherPanel } from "weather.slint";
+import { ClipboardView, ClipboardPanel } from "clipboard.slint";
 
 // Everything about the pill that Settings can change. Rust builds it in one place (island.rs
 // `pill_style`) for both the island and the preview in Settings.
@@ -85,7 +86,11 @@ component ToastRow inherits Rectangle {
                     viewbox-height: 24;
                     commands: root.toast.icon == "timer"
                         ? "M12 8.5v4l2.5 1.5M19.5 12.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0zM9.5 2.5h5"
-                        : "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0";
+                        : root.toast.icon == "copy"
+                            ? "M8 4h8a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM7 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1"
+                        : root.toast.icon == "image"
+                            ? "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3M5 17l4.5-4.5 3.5 3.5 2.5-2.5L19 17"
+                            : "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0";
                     stroke: root.light;
                     stroke-width: 2.2px;
                     stroke-line-cap: round;
@@ -264,6 +269,8 @@ export component PillView inherits Rectangle {
     in property <TimerView> timer;
     in property <WeatherView> weather;
     in property <WeatherBadge> weather-badge;
+    in property <ClipboardView> clipboard;
+    in-out property <string> clip-query;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -294,6 +301,19 @@ export component PillView inherits Rectangle {
     callback focus-window();
     callback weather-refresh();
     callback open-location-settings();
+    callback clip-search(string);
+    callback clip-focus-search();
+    callback clip-copy(int);
+    callback clip-drag(int);
+    callback clip-ocr(int);
+    callback clip-pin(int, bool);
+    callback clip-delete(int);
+    callback clip-clear();
+    callback clip-quick-key(string, bool, bool, bool) -> bool;
+
+    public function focus-clip-quick() {
+        clip-panel.focus-quick();
+    }
 
     // Keby sits in the Music view's corner while a song plays (moves to the rail when lyrics are open so he doesn't cover text).
     property <bool> keby-home: root.pill.mascot && root.tab == 0 && root.music.state == "playing" && !(root.music.lyrics-enabled && root.music.lyrics-open);
@@ -522,12 +542,35 @@ export component PillView inherits Rectangle {
                 on-light: root.pill.on-light;
                 mascot: root.pill.mascot;
                 keby-home: root.keby-home;
-                moving: root.pill.anim > 0ms && root.pill.expanded;
+                moving: root.pill.anim > 0ms && root.pill.expanded && root.tab == 0;
                 control(action) => { root.music-control(action); }
                 action => { root.music-action(); }
                 toggle-lyrics => { root.toggle-lyrics(); }
                 volume-changed(v) => { root.volume-changed(v); }
                 volume-mute-toggled => { root.volume-mute-toggled(); }
+            }
+            clip-panel := ClipboardPanel {
+                visible: root.tab == 1;
+                x: 16px;
+                y: 46px;
+                width: parent.width - 32px;
+                height: parent.height - 46px - 16px;
+                c: root.clipboard;
+                ink: root.pill.ink;
+                light: root.pill.light;
+                mascot: root.pill.mascot;
+                mood: root.mood;
+                query <=> root.clip-query;
+                search-edited(q) => { root.clip-search(q); }
+                focus-search => { root.clip-focus-search(); }
+                copy-item(id) => { root.clip-copy(id); }
+                drag-item(id) => { root.clip-drag(id); }
+                ocr-item(id) => { root.clip-ocr(id); }
+                pin-item(id, p) => { root.clip-pin(id, p); }
+                delete-item(id) => { root.clip-delete(id); }
+                clear-unpinned => { root.clip-clear(); }
+                open-settings => { root.open-settings(); }
+                quick-key(t, c, a, m) => { return root.clip-quick-key(t, c, a, m); }
             }
             if root.tab == 3: CalendarPanel {
                 x: 16px;
