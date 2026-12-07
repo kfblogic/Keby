@@ -3,6 +3,7 @@ import { PillView, PillStyle } from "pill.slint";
 import { MusicView, RailTab } from "music.slint";
 import { WeatherView, WeatherBadge, WeatherSettingsView, WeatherSettingsPane } from "weather.slint";
 import { ClipboardView, ClipboardSettingsPane } from "clipboard.slint";
+import { ClaudeSettingsPane } from "claude.slint";
 import { Look, Card, Row, Segmented, Toggle, SliderRow, PresetTile, Swatch, Button, ShortcutRecorder } from "controls.slint";
 
 export { Look, Swatch }
@@ -118,6 +119,11 @@ export global Tr {
     in property <string> clip-click-again;
     in property <string> quick-paste;
     in property <string> quick-paste-hint;
+    // Claude Code
+    in property <string> claude-hooks;
+    in property <string> claude-hooks-hint;
+    in property <string> claude-how;
+    in property <string> claude-how-hint;
 }
 
 component CardTitle inherits Text {
@@ -238,6 +244,9 @@ export component SettingsWindow inherits Window {
     in property <string> clip-max-text;
     in property <bool> clip-cleared;
     in property <bool> clip-clear-armed;
+    // Claude
+    in property <bool> claude-hooks-installed;
+    in property <string> claude-error;
     // About
     in property <string> version;
     in property <string> reset-label;
@@ -289,6 +298,7 @@ export component SettingsWindow inherits Window {
     callback clip-images-toggled(bool);
     callback clip-max-changed(float);
     callback clip-clear(bool);
+    callback claude-hooks-toggled(bool);
 
     HorizontalLayout {
         // Sidebar
@@ -871,6 +881,16 @@ export component SettingsWindow inherits Window {
                             clip-max-changed(v) => { root.clip-max-changed(v); }
                             clip-clear(all) => { root.clip-clear(all); }
                             quick-shortcut-key(t, c, a, s, m) => { return root.quick-shortcut-key(t, c, a, s, m); }
+                        }
+
+                        if root.pane == 8: ClaudeSettingsPane {
+                            hooks-installed: root.claude-hooks-installed;
+                            error: root.claude-error;
+                            l-hooks: Tr.claude-hooks;
+                            l-hooks-hint: Tr.claude-hooks-hint;
+                            l-how: Tr.claude-how;
+                            l-how-hint: Tr.claude-how-hint;
+                            hooks-toggled(v) => { root.claude-hooks-toggled(v); }
                         }
 
                         if root.pane == 3: VerticalLayout {

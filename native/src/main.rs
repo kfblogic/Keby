@@ -3,6 +3,7 @@
 use std::sync::{Arc, RwLock};
 
 mod autostart;
+mod claude;
 mod clipboard;
 mod clock;
 mod db;
@@ -78,6 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         i.start_hud();
         i.start_weather();
         i.start_clipboard();
+        i.start_claude();
     });
     log::info!("Keby Island (native) started");
 

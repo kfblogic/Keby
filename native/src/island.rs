@@ -16,6 +16,7 @@ use std::{
 use slint::{Color, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode};
 
 use crate::{
+    claude::{self, ClaudeMsg, ClaudeState, TAB_CLAUDE},
     clipboard::{self, Captured, ClipboardState},
     clock,
     db::Db,
@@ -32,8 +33,8 @@ use crate::{
     tasks::{self, CalendarState, Phase, TasksMsg, TimerEngine, BREAK_MIN, FOCUS_MIN, TAB_CALENDAR, TAB_TIMER, TOAST_MS},
     volume::{self, Volume},
     weather::{self, WeatherState},
-    win, CalendarView, ClipboardView, HudView, IslandWindow, MusicView, PillStyle, RailTab, TimerView, ToastView, WeatherBadge,
-    WeatherSettingsView, WeatherView,
+    win, CalendarView, ClaudeView, ClipboardView, HudView, IslandWindow, MusicView, PillStyle, RailTab, TimerView, ToastView,
+    WeatherBadge, WeatherSettingsView, WeatherView,
 };
 
 // Same delays as useIsland.ts: a passing cursor doesn't open it, a brief exit doesn't close it.
@@ -153,6 +154,7 @@ pub struct Stage {
     pub weather: WeatherView,
     pub weather_badge: WeatherBadge,
     pub clipboard: ClipboardView,
+    pub claude: ClaudeView,
     pub tabs: ModelRc<RailTab>,
     pub settings_label: SharedString,
 }
@@ -178,6 +180,7 @@ pub struct Island {
     weather: RefCell<WeatherState>,
     clipboard: RefCell<ClipboardState>,
     clip_config: clipboard::Config,
+    claude: RefCell<ClaudeState>,
     toast: RefCell<Option<ToastState>>,
     clip_search_focused: Cell<bool>,
     /// The view open in the panel (a rail tab's id).
@@ -225,6 +228,7 @@ impl Island {
             weather: RefCell::new(weather_state),
             clipboard: RefCell::default(),
             clip_config,
+            claude: RefCell::new(ClaudeState::new()),
             toast: RefCell::default(),
             clip_search_focused: Cell::new(false),
             settings: RefCell::new(settings),
@@ -293,6 +297,11 @@ impl Island {
             Island::with(|i| handled = i.clipboard_quick_key(&text, ctrl, alt, meta));
             handled
         });
+        ui.on_claude_decide(|id, decision| Island::with(|i| i.claude_decide(id as u64, &decision)));
+        ui.on_claude_toggle_option(|id, qi, lbl| Island::with(|i| i.claude_toggle_option(id as u64, qi as usize, &lbl)));
+        ui.on_claude_set_other(|id, qi, txt| Island::with(|i| i.claude_set_other(id as u64, qi as usize, txt.to_string())));
+        ui.on_claude_send_answer(|id| Island::with(|i| i.claude_send_answer(id as u64)));
+        ui.on_claude_install_hooks(|on| Island::with(|i| i.claude_install_hooks(on)));
         island.refresh_clipboard_list();
         island.tick_clock();
         island.clock_timer.start(TimerMode::Repeated, Duration::from_secs(1), || Island::with(|i| i.tick_clock()));
@@ -554,7 +563,7 @@ impl Island {
 
     fn apply(&self) {
         let stage = self.stage(self.mode.get());
-        let (playing, asleep, hud_active, toast_active, weather_err, weather_load, clip_reading) = {
+        let (playing, asleep, hud_active, toast_active, weather_err, weather_load, clip_reading, claude_working) = {
             let s = self.settings.borrow();
             let m = self.media.borrow();
             let w = self.weather.borrow();
@@ -566,6 +575,7 @@ impl Island {
                 weather::is_failed(&s, &w),
                 weather::is_loading(&s, &w),
                 self.clipboard.borrow().reading_id.is_some(),
+                self.claude.borrow().is_working(),
             )
         };
         // The gap above a floating pill counts as part of it for the cursor: the screen edge stays a target.
@@ -582,6 +592,7 @@ impl Island {
         ui.set_weather(stage.weather);
         ui.set_weather_badge(stage.weather_badge);
         ui.set_clipboard(stage.clipboard);
+        ui.set_claude(stage.claude);
         ui.set_tabs(stage.tabs);
         ui.set_tab(self.tab.get());
         ui.set_settings_label(stage.settings_label);
@@ -591,7 +602,7 @@ impl Island {
                 hud: hud_active,
                 toast: toast_active,
                 error: weather_err,
-                loading: weather_load || clip_reading,
+                loading: weather_load || clip_reading || claude_working,
                 ..MoodInput::new(self.mode.get(), asleep)
             })
             .name()
@@ -635,6 +646,75 @@ impl Island {
 
     pub fn start_clipboard(&self) {
         clipboard::start(self.db.clone(), self.clip_config.clone());
+    }
+
+    pub fn start_claude(&self) {
+        claude::start();
+    }
+
+    pub fn handle_claude_msg(&self, msg: ClaudeMsg) {
+        let lang = self.settings.borrow().language;
+        let ClaudeMsg::Changed(snap) = msg;
+        let upd = self.claude.borrow_mut().apply_snapshot(snap, lang);
+        if let Some(peek_ms) = upd.open_tab_peek_ms {
+            self.tab.set(TAB_CLAUDE);
+            self.peek(peek_ms);
+        }
+        for toast in upd.done_toasts {
+            self.show_toast("claude", toast);
+        }
+        self.apply();
+    }
+
+    fn claude_decide(&self, id: u64, decision: &str) {
+        let Some(d) = claude::Decision::parse(decision) else { return };
+        let lang = self.settings.borrow().language;
+        if let Err(e) = claude::decide(id, d) {
+            self.claude.borrow_mut().set_error(e.message(lang));
+        } else {
+            self.claude.borrow_mut().clear_error();
+        }
+        self.apply();
+    }
+
+    fn claude_toggle_option(&self, req_id: u64, q_idx: usize, label: &str) {
+        self.claude.borrow_mut().toggle_option(req_id, q_idx, label);
+        self.apply();
+    }
+
+    fn claude_set_other(&self, req_id: u64, q_idx: usize, text: String) {
+        self.claude.borrow_mut().set_other(req_id, q_idx, text);
+        self.apply();
+    }
+
+    fn claude_send_answer(&self, req_id: u64) {
+        let lang = self.settings.borrow().language;
+        let Some(answers) = self.claude.borrow().build_answers(req_id) else {
+            self.claude.borrow_mut().set_error(claude::ClaudeError::IncompleteAnswers.message(lang));
+            self.apply();
+            return;
+        };
+        if let Err(e) = claude::answer(req_id, answers) {
+            self.claude.borrow_mut().set_error(e.message(lang));
+        } else {
+            self.claude.borrow_mut().clear_error();
+        }
+        self.apply();
+    }
+
+    pub fn claude_install_hooks(&self, on: bool) {
+        let lang = self.settings.borrow().language;
+        match claude::hooks_install(on) {
+            Ok(installed) => self.claude.borrow_mut().set_hooks_installed(installed),
+            Err(e) => self.claude.borrow_mut().set_error(e.message(lang)),
+        }
+        self.apply();
+        settings_window::claude_changed();
+    }
+
+    pub fn claude_status(&self) -> (bool, String) {
+        let c = self.claude.borrow();
+        (c.hooks_installed, c.error.clone())
     }
 
     fn refresh_clipboard_list(&self) {
@@ -1063,13 +1143,15 @@ impl Island {
         let hud = self.hud.borrow();
         let toast = self.toast.borrow();
         let w = self.weather.borrow();
+        let c = self.claude.borrow();
         let k = self.k();
         let toast_view = match toast.as_ref() {
             Some(ts) => ToastView { active: true, icon: ts.icon.into(), text: ts.text.as_str().into() },
             None => ToastView::default(),
         };
+        let pop_out = toast.is_some() || c.has_pending_request();
         Stage {
-            style: pill_style(&s, mode, k, &m, lyrics_open, hud.is_some(), calendar_open, toast.is_some()),
+            style: pill_style(&s, mode, k, &m, lyrics_open, hud.is_some(), calendar_open, pop_out),
             music: music::view(&s, &m, media::now_ms(), lyrics_open, k),
             hud: hud::view(s.language, hud.as_ref()),
             toast: toast_view,
@@ -1078,6 +1160,7 @@ impl Island {
             weather: weather::view(&s, &w, weather::now_secs()),
             weather_badge: weather::badge(&s, &w),
             clipboard: clipboard::view(&s, &self.clipboard.borrow(), clipboard::now_secs()),
+            claude: claude::view(s.language, &c, claude::now_secs()),
             tabs: music::tabs(s.language),
             settings_label: t(s.language, "island.settings").into(),
         }

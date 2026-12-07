@@ -3,6 +3,7 @@ import { MusicView, RailTab, NowPlayingRow, MusicPanel, Rail } from "music.slint
 import { CalendarView, TimerView, CalendarPanel, TimerPanel, TimerPillRow } from "calendar.slint";
 import { WeatherView, WeatherBadge, WeatherIdleChip, WeatherPanel } from "weather.slint";
 import { ClipboardView, ClipboardPanel } from "clipboard.slint";
+import { ClaudeView, ClaudePillRow, ClaudePanel } from "claude.slint";
 
 // Everything about the pill that Settings can change. Rust builds it in one place (island.rs
 // `pill_style`) for both the island and the preview in Settings.
@@ -90,6 +91,8 @@ component ToastRow inherits Rectangle {
                             ? "M8 4h8a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM7 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1"
                         : root.toast.icon == "image"
                             ? "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3M5 17l4.5-4.5 3.5 3.5 2.5-2.5L19 17"
+                        : root.toast.icon == "claude"
+                            ? "M12 2.5L13.9 9a2 2 0 0 0 1.2 1.2L21.5 12l-6.4 1.8a2 2 0 0 0-1.2 1.2L12 21.5L10.1 15a2 2 0 0 0-1.2-1.2L2.5 12l6.4-1.8A2 2 0 0 0 10.1 9z"
                             : "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0";
                     stroke: root.light;
                     stroke-width: 2.2px;
@@ -271,6 +274,7 @@ export component PillView inherits Rectangle {
     in property <WeatherBadge> weather-badge;
     in property <ClipboardView> clipboard;
     in-out property <string> clip-query;
+    in property <ClaudeView> claude;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -310,6 +314,11 @@ export component PillView inherits Rectangle {
     callback clip-delete(int);
     callback clip-clear();
     callback clip-quick-key(string, bool, bool, bool) -> bool;
+    callback claude-decide(int, string);
+    callback claude-toggle-option(int, int, string);
+    callback claude-set-other(int, int, string);
+    callback claude-send-answer(int);
+    callback claude-install-hooks(bool);
 
     public function focus-clip-quick() {
         clip-panel.focus-quick();
@@ -388,7 +397,7 @@ export component PillView inherits Rectangle {
             y: 22px - 70px;
             width: 140px;
             height: 140px;
-            opacity: (root.pill.expanded || root.pill.tab || !root.pill.mascot || root.hud.active || root.toast.active) ? 0 : 1;
+            opacity: (root.pill.expanded || root.pill.tab || !root.pill.mascot || root.hud.active || root.toast.active || root.claude.pill-active) ? 0 : 1;
             animate opacity { duration: 160ms; }
             background: @radial-gradient(circle, root.pill.light.with-alpha(0.29) 0%, root.pill.light.with-alpha(0) 70%);
         }
@@ -399,7 +408,7 @@ export component PillView inherits Rectangle {
             y: 0px;
             width: parent.width;
             height: root.pill.head-height;
-            opacity: (root.pill.expanded || root.pill.tab || root.pill.playing || root.hud.active || root.toast.active || root.timer.pill-active) ? 0 : 1;
+            opacity: (root.pill.expanded || root.pill.tab || root.pill.playing || root.hud.active || root.toast.active || root.timer.pill-active || root.claude.pill-active) ? 0 : 1;
             animate opacity { duration: 140ms; delay: 80ms; }
 
             HorizontalLayout {
@@ -460,13 +469,13 @@ export component PillView inherits Rectangle {
             y: 0px;
             width: root.pill.head-width;
             height: root.pill.head-height;
-            opacity: (root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.timer.pill-active) ? 1 : 0;
+            opacity: (root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.timer.pill-active && !root.claude.pill-active) ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 140ms; delay: 80ms; }
             music: root.music;
             ink: root.pill.ink;
             light: root.pill.light;
-            moving: root.pill.anim > 0ms && root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.timer.pill-active;
+            moving: root.pill.anim > 0ms && root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.timer.pill-active && !root.claude.pill-active;
             mascot: root.pill.mascot;
             mood: root.mood;
             look-x: root.look-x;
@@ -479,7 +488,7 @@ export component PillView inherits Rectangle {
             y: 0px;
             width: root.pill.head-width;
             height: root.pill.head-height;
-            opacity: (root.timer.pill-active && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active) ? 1 : 0;
+            opacity: (root.timer.pill-active && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.toast.active && !root.claude.pill-active) ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 140ms; delay: 80ms; }
             timer: root.timer;
@@ -491,16 +500,30 @@ export component PillView inherits Rectangle {
             look-y: root.look-y;
         }
 
-        // Transient toast (reminder / timer completion).
+        // Transient toast (reminder / timer completion / clipboard copy / claude done).
         ToastRow {
             x: (parent.width - self.width) / 2;
             y: 0px;
             width: root.pill.head-width;
             height: root.pill.head-height;
-            opacity: (root.toast.active && !root.pill.expanded && !root.pill.tab && !root.hud.active) ? 1 : 0;
+            opacity: (root.toast.active && !root.pill.expanded && !root.pill.tab && !root.hud.active && !root.claude.pill-active) ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 120ms; }
             toast: root.toast;
+            ink: root.pill.ink;
+            light: root.pill.light;
+        }
+
+        // Claude Code pending permission/question banner in compact pill.
+        ClaudePillRow {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: root.pill.head-width;
+            height: root.pill.head-height;
+            opacity: (root.claude.pill-active && !root.pill.expanded && !root.pill.tab && !root.hud.active) ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 120ms; }
+            claude: root.claude;
             ink: root.pill.ink;
             light: root.pill.light;
         }
@@ -621,6 +644,22 @@ export component PillView inherits Rectangle {
                 pause => { root.timer-pause(); }
                 resume => { root.timer-resume(); }
                 stop => { root.timer-stop(); }
+                focus-window => { root.focus-window(); }
+            }
+            if root.tab == 8: ClaudePanel {
+                x: 16px;
+                y: 46px;
+                width: parent.width - 32px;
+                height: parent.height - 46px - 16px;
+                c: root.claude;
+                ink: root.pill.ink;
+                light: root.pill.light;
+                mascot: root.pill.mascot;
+                decide(id, d) => { root.claude-decide(id, d); }
+                toggle-option(id, qi, lbl) => { root.claude-toggle-option(id, qi, lbl); }
+                set-other(id, qi, txt) => { root.claude-set-other(id, qi, txt); }
+                send-answer(id) => { root.claude-send-answer(id); }
+                install-hooks(on) => { root.claude-install-hooks(on); }
                 focus-window => { root.focus-window(); }
             }
             // Keby in the corner while a song plays; otherwise at the end of the rail.

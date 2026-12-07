@@ -3,6 +3,7 @@ import { MusicView, RailTab } from "music.slint";
 import { CalendarView, TimerView } from "calendar.slint";
 import { WeatherView, WeatherBadge } from "weather.slint";
 import { ClipboardView } from "clipboard.slint";
+import { ClaudeView } from "claude.slint";
 
 // The island window never resizes (same rule as the WebView version): it is as big as the
 // largest panel and the pill animates inside it. Sizes and colours come from Rust (island.rs).
@@ -24,6 +25,7 @@ export component IslandWindow inherits Window {
     in property <WeatherBadge> weather-badge;
     in property <ClipboardView> clipboard;
     in-out property <string> clip-query;
+    in property <ClaudeView> claude;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -63,6 +65,11 @@ export component IslandWindow inherits Window {
     callback clip-delete(int);
     callback clip-clear();
     callback clip-quick-key(string, bool, bool, bool) -> bool;
+    callback claude-decide(int, string);
+    callback claude-toggle-option(int, int, string);
+    callback claude-set-other(int, int, string);
+    callback claude-send-answer(int);
+    callback claude-install-hooks(bool);
 
     public function focus-clip-quick() {
         pill-view.focus-clip-quick();
@@ -94,6 +101,7 @@ export component IslandWindow inherits Window {
         weather-badge: root.weather-badge;
         clipboard: root.clipboard;
         clip-query <=> root.clip-query;
+        claude: root.claude;
         tabs: root.tabs;
         tab: root.tab;
         settings-label: root.settings-label;
@@ -133,5 +141,10 @@ export component IslandWindow inherits Window {
         clip-delete(id) => { root.clip-delete(id); }
         clip-clear => { root.clip-clear(); }
         clip-quick-key(t, c, a, m) => { return root.clip-quick-key(t, c, a, m); }
+        claude-decide(id, d) => { root.claude-decide(id, d); }
+        claude-toggle-option(id, qi, lbl) => { root.claude-toggle-option(id, qi, lbl); }
+        claude-set-other(id, qi, txt) => { root.claude-set-other(id, qi, txt); }
+        claude-send-answer(id) => { root.claude-send-answer(id); }
+        claude-install-hooks(on) => { root.claude-install-hooks(on); }
     }
 }

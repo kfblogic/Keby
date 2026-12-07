@@ -45,7 +45,7 @@ struct Pane {
     keywords: &'static str,
 }
 
-const PANES: [Pane; 8] = [
+const PANES: [Pane; 9] = [
     Pane {
         id: 0,
         title: "set.pane.appearance",
@@ -94,6 +94,13 @@ const PANES: [Pane; 8] = [
         group: "set.group.features",
         icon: "M8 4h8a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM7 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1",
         keywords: "clipboard history copy paste quick image ocr pin clear riwayat salin tempel cepat gambar bersihin",
+    },
+    Pane {
+        id: 8,
+        title: "set.pane.claude",
+        group: "set.group.features",
+        icon: "M12 3.5L13.6 9a2 2 0 0 0 1.4 1.4L20.5 12l-5.5 1.6a2 2 0 0 0-1.4 1.4L12 20.5L10.1 15a2 2 0 0 0-1.2-1.2L3.5 12L9 10.4A2 2 0 0 0 10.4 9z",
+        keywords: "claude code ai hooks permission prompt session izin sesi",
     },
     Pane {
         id: 3,
@@ -229,6 +236,11 @@ pub fn media_changed() {
 
 /// Weather state changed: refresh Settings > Weather and the island preview.
 pub fn weather_changed() {
+    with(|w| w.refresh());
+}
+
+/// Claude hooks changed: refresh Settings > Claude Code.
+pub fn claude_changed() {
     with(|w| w.refresh());
 }
 
@@ -614,6 +626,9 @@ fn build() -> Result<Rc<Window>, slint::PlatformError> {
     ui.on_clip_max_changed(|v| commit(|s| s.clipboard_max_items = to_step(v, 10.0) as u32));
     ui.on_clip_clear(clip_clear_clicked);
 
+    // Claude
+    ui.on_claude_hooks_toggled(|on| Island::with(|i| i.claude_install_hooks(on)));
+
     // Shortcuts, About
     ui.on_shortcut_key(|text, ctrl, alt, shift, meta| shortcut_key(&text, ctrl, alt, shift, meta));
     ui.on_quick_shortcut_key(|text, ctrl, alt, shift, meta| quick_shortcut_key(&text, ctrl, alt, shift, meta));
@@ -770,6 +785,12 @@ impl Window {
         ui.set_clip_cleared(self.clip_cleared.get());
         ui.set_clip_clear_armed(self.clip_clear_armed.get());
 
+        // Claude
+        let mut claude_status = (false, String::new());
+        Island::with(|i| claude_status = i.claude_status());
+        ui.set_claude_hooks_installed(claude_status.0);
+        ui.set_claude_error(claude_status.1.into());
+
         // About
         ui.set_version(env!("CARGO_PKG_VERSION").into());
         ui.set_reset_armed(self.reset_armed.get());
@@ -890,6 +911,10 @@ impl Window {
         tr.set_clip_click_again(t(lang, "set.clickAgain").into());
         tr.set_quick_paste(t(lang, "set.quickPaste").into());
         tr.set_quick_paste_hint(t(lang, "set.quickPasteHint").into());
+        tr.set_claude_hooks(t(lang, "set.claudeHooks").into());
+        tr.set_claude_hooks_hint(t(lang, "set.claudeHooksHint").into());
+        tr.set_claude_how(t(lang, "set.claudeHow").into());
+        tr.set_claude_how_hint(t(lang, "set.claudeHowHint").into());
     }
 }
 
@@ -948,7 +973,7 @@ mod tests {
             }
             assert!(!p.icon.is_empty() && !p.keywords.is_empty());
         }
-        assert_eq!(PANES.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 1, 2, 4, 5, 6, 7, 3]);
+        assert_eq!(PANES.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 1, 2, 4, 5, 6, 7, 8, 3]);
     }
 
     // The three things that touch Windows, replaced for the tests.
@@ -1034,8 +1059,8 @@ mod tests {
         let (_db, _) = start();
         with(|w| {
             assert_eq!(w.ui.get_pane_title(), "Appearance");
-            // The sidebar: Island has three pages, Features four (Music, Lyrics, Weather, Clipboard), Keby one.
-            assert_eq!(w.ui.get_nav().iter().map(|g| g.items.row_count()).collect::<Vec<_>>(), [3, 4, 1]);
+            // The sidebar: Island has three pages, Features five (Music, Lyrics, Weather, Clipboard, Claude), Keby one.
+            assert_eq!(w.ui.get_nav().iter().map(|g| g.items.row_count()).collect::<Vec<_>>(), [3, 5, 1]);
             w.ui.invoke_nav_picked(1);
             assert_eq!((w.ui.get_pane(), w.ui.get_pane_title().as_str()), (1, "Behavior"));
             w.ui.invoke_language_picked(1);

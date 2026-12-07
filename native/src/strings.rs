@@ -371,6 +371,37 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
             "Opens Clipboard with 1–9 so you can press a number to paste into the app you were in.",
             "Ngebuka Clipboard pakai nomor 1–9 biar tinggal pencet angka buat paste ke app sebelumnya.",
         ),
+        // Claude Code + Settings > Claude Code (Feature 14)
+        "island.tab.claude" => ("Claude", "Claude"),
+        "toast.claudeDone" => ("Claude finished · {project}", "Claude selesai · {project}"),
+        "claude.asks" => ("Claude wants to use {tool}", "Claude mau pakai {tool}"),
+        "claude.allow" => ("Allow", "Izinkan"),
+        "claude.send" => ("Send answer", "Kirim jawaban"),
+        "claude.other" => ("Other answer…", "Jawaban lain…"),
+        "claude.question" => ("Claude has a question", "Claude bertanya"),
+        "claude.deny" => ("Deny", "Tolak"),
+        "claude.terminal" => ("In terminal", "Di terminal"),
+        "claude.terminalHint" => ("Answer in Claude Code's own prompt instead", "Jawab lewat prompt Claude Code di terminal saja"),
+        "claude.working" => ("Working", "Lagi kerja"),
+        "claude.workingTool" => ("Working · {tool}", "Lagi kerja · {tool}"),
+        "claude.waiting" => ("Waiting for you", "Nunggu kamu"),
+        "claude.idle" => ("Done", "Selesai"),
+        "claude.sessions" => ("Claude Code sessions", "Sesi Claude Code"),
+        "claude.noSessions" => ("No Claude Code session running. Start one in a terminal and it shows up here.", "Belum ada sesi Claude Code yang jalan. Mulai di terminal, nanti muncul di sini."),
+        "claude.noHooks" => ("Connect Claude Code to see its sessions here and answer permission prompts from the notch.", "Sambungkan Claude Code supaya sesinya muncul di sini dan izinnya bisa dijawab dari notch."),
+        "claude.installHooks" => ("Connect Claude Code", "Sambungkan Claude Code"),
+        "claude.errPickAll" => ("Pick an answer for every question", "Pilih jawaban untuk tiap pertanyaan"),
+        "claude.errMovedOn" => ("Claude already moved on from this request", "Claude sudah lanjut dari permintaan ini"),
+        "claude.errNotFound" => ("Could not locate ~/.claude/settings.json", "Tidak bisa menemukan ~/.claude/settings.json"),
+        "claude.errNotObject" => ("settings.json is not a JSON object", "settings.json bukan objek JSON"),
+        "claude.errHooksNotObject" => ("\"hooks\" in settings.json is not an object", "\"hooks\" di settings.json bukan objek"),
+        "claude.errHookNotList" => ("hooks.{event}: not a list", "hooks.{event}: bukan list"),
+        "claude.errInvalidJson" => ("~/.claude/settings.json isn't valid JSON, left untouched ({error})", "~/.claude/settings.json bukan JSON valid, tidak diubah ({error})"),
+        "set.pane.claude" => ("Claude Code", "Claude Code"),
+        "set.claudeHooks" => ("Show Claude Code in the notch", "Tampilkan Claude Code di notch"),
+        "set.claudeHooksHint" => ("Adds Keby's hooks to ~/.claude/settings.json (a backup is kept next to it). Your own hooks stay.", "Menambah hooks Keby ke ~/.claude/settings.json (cadangannya disimpan di sebelahnya). Hooks punyamu tetap ada."),
+        "set.claudeHow" => ("Status and permission prompts", "Status dan izin"),
+        "set.claudeHowHint" => ("Each Claude Code session reports what it's doing. When it asks for permission, the notch opens with Allow / Deny; ignore it for 5 minutes or pick \"In terminal\" and the usual prompt appears. Keby closed = Claude Code works as normal.", "Tiap sesi Claude Code melapor sedang apa. Kalau minta izin, notch terbuka dengan Izinkan / Tolak; didiamkan 5 menit atau pilih \"Di terminal\", prompt biasa muncul. Keby ditutup = Claude Code jalan seperti biasa."),
         _ => return None,
     })
 }
@@ -438,10 +469,16 @@ mod tests {
             "set.pane.clipboard", "set.clipHistory", "set.clipHistoryHint", "set.clipImages", "set.clipImagesHint",
             "set.keep", "set.items", "set.privacy", "set.private", "set.privateHint", "set.clearHistory",
             "set.cleared", "set.clearHint", "set.clear", "set.clearAll", "set.clickAgain", "set.quickPaste", "set.quickPasteHint",
+            "island.tab.claude", "toast.claudeDone", "claude.asks", "claude.allow", "claude.send", "claude.other",
+            "claude.question", "claude.deny", "claude.terminal", "claude.terminalHint", "claude.working",
+            "claude.workingTool", "claude.waiting", "claude.idle", "claude.sessions", "claude.noSessions",
+            "claude.noHooks", "claude.installHooks", "claude.errPickAll", "claude.errMovedOn", "claude.errNotFound",
+            "claude.errNotObject", "claude.errHooksNotObject", "claude.errHookNotList", "claude.errInvalidJson",
+            "set.pane.claude", "set.claudeHooks", "set.claudeHooksHint", "set.claudeHow", "set.claudeHowHint",
         ] {
             let (en, id) = pair(key).unwrap();
             assert!(!en.is_empty() && !id.is_empty(), "{key}");
-            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}"] {
+            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}", "{tool}", "{project}", "{event}"] {
                 assert_eq!(en.contains(ph), id.contains(ph), "{key} {ph}");
             }
         }
