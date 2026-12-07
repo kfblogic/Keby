@@ -26,8 +26,10 @@ mod settings;
 mod settings_window;
 mod strings;
 mod tray;
+mod volume;
 mod watch;
 mod win;
+mod hud;
 
 slint::include_modules!();
 
@@ -68,7 +70,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     settings_window::init(db, placement);
     tray::install(language)?;
     hotkey::start(vec![(shortcut, island::toggle_island)]);
-    island::Island::with(|i| i.start_media());
+    island::Island::with(|i| {
+        i.start_media();
+        i.start_hud();
+    });
     log::info!("Keby Island (native) started");
 
     ui.show()?;

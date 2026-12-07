@@ -59,6 +59,12 @@ export struct MusicView {
     lyrics-rows: [LyricRow],
     lyrics-active: int,
     l-lyrics-toggle: string,
+    has-volume: bool,
+    volume: float,
+    volume-muted: bool,
+    volume-err: string,
+    l-volume: string,
+    l-mute: string,
 }
 
 // One line of text that never gets cut: wider than its box, it slides to its end and back,
@@ -495,6 +501,116 @@ component FullLyrics inherits Rectangle {
     }
 }
 
+// System output volume control (mute button + slim slider) beside the transport buttons.
+component VolumeControl inherits Rectangle {
+    in property <float> level;
+    in property <bool> muted;
+    in property <color> ink;
+    in property <color> light;
+    in property <string> l-mute;
+    in property <string> l-volume;
+    callback toggle-mute();
+    callback changed(float);
+
+    height: 28px;
+    min-width: 90px;
+    max-width: 150px;
+
+    HorizontalLayout {
+        spacing: 6px;
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: mute-area.has-hover ? root.ink.with-alpha(0.12) : transparent;
+            accessible-role: button;
+            accessible-label: root.l-mute;
+            accessible-action-default => { root.toggle-mute(); }
+
+            Path {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 17px;
+                height: 17px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M11 5L6 9H3v6h3l5 4z";
+                fill: root.ink;
+            }
+            if root.muted || root.level == 0: Path {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 17px;
+                height: 17px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M16 9l5 6M21 9l-5 6";
+                stroke: root.ink;
+                stroke-width: 2px;
+                stroke-line-cap: round;
+            }
+            if !root.muted && root.level > 0: Path {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 17px;
+                height: 17px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: root.level > 0.5
+                    ? "M15.5 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"
+                    : "M15.5 9.5a3.5 3.5 0 0 1 0 5";
+                stroke: root.ink;
+                stroke-width: 2px;
+                stroke-line-cap: round;
+            }
+            mute-area := TouchArea {
+                clicked => { root.toggle-mute(); }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 28px;
+            accessible-role: slider;
+            accessible-label: root.l-volume;
+            accessible-value: Math.round(clamp(root.level, 0, 1) * 100) + "%";
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 4px;
+                border-radius: 2px;
+                background: root.ink.with-alpha(0.18);
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width * clamp(root.level, 0, 1);
+                    border-radius: 2px;
+                    background: root.light;
+                }
+            }
+            Rectangle {
+                x: (parent.width - self.width) * clamp(root.level, 0, 1);
+                y: (parent.height - self.height) / 2;
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: root.ink;
+            }
+            vol-area := TouchArea {
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        root.changed(max(0, min(1, (self.mouse-x - 6px) / max(1px, self.width - 12px))));
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.changed(max(0, min(1, (self.mouse-x - 6px) / max(1px, self.width - 12px))));
+                    }
+                }
+            }
+        }
+    }
+}
+
 // The Music view: cover with a glow in the song's colour, the song, its progress and the
 // controls; or why there is nothing to show.
 export component MusicPanel inherits Rectangle {
@@ -510,6 +626,8 @@ export component MusicPanel inherits Rectangle {
     callback control(string);
     callback action();
     callback toggle-lyrics();
+    callback volume-changed(float);
+    callback volume-mute-toggled();
 
     property <length> player-w: (root.m.lyrics-enabled && root.m.lyrics-open) ? max(180px, root.width - root.m.lyrics-width) : root.width;
     // The cover follows the player column: up to 180 px, a little under half its width.
@@ -638,7 +756,6 @@ export component MusicPanel inherits Rectangle {
                     }
                 }
                 HorizontalLayout {
-                    alignment: start;
                     spacing: 4px;
                     Rectangle {
                         width: root.pb;
@@ -677,6 +794,31 @@ export component MusicPanel inherits Rectangle {
                             active: root.m.can-next;
                             clicked => { root.control("next"); }
                         }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.m.has-volume: Rectangle {
+                        width: min(145px, max(90px, root.player-w * 0.34));
+                        height: root.pp;
+                        VolumeControl {
+                            y: (parent.height - self.height) / 2;
+                            width: parent.width;
+                            level: root.m.volume;
+                            muted: root.m.volume-muted;
+                            ink: root.ink;
+                            light: root.light;
+                            l-mute: root.m.l-mute;
+                            l-volume: root.m.l-volume;
+                            toggle-mute => { root.volume-mute-toggled(); }
+                            changed(v) => { root.volume-changed(v); }
+                        }
+                    }
+                    if !root.m.has-volume && root.m.volume-err != "": Text {
+                        text: root.m.volume-err;
+                        color: root.ink;
+                        opacity: 0.5;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
                 }
                 if root.m.error != "": Text {

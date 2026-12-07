@@ -1,4 +1,4 @@
-import { PillView, PillStyle } from "pill.slint";
+import { PillView, PillStyle, HudView } from "pill.slint";
 import { MusicView, RailTab } from "music.slint";
 
 // The island window never resizes (same rule as the WebView version): it is as big as the
@@ -13,6 +13,7 @@ export component IslandWindow inherits Window {
     in property <float> look-x: 0;
     in property <float> look-y: 0;
     in property <MusicView> music;
+    in property <HudView> hud;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -21,6 +22,8 @@ export component IslandWindow inherits Window {
     callback music-control(string);
     callback music-action();
     callback toggle-lyrics();
+    callback volume-changed(float);
+    callback volume-mute-toggled();
 
     title: "Keby Island";
     default-font-family: "Segoe UI";
@@ -40,6 +43,7 @@ export component IslandWindow inherits Window {
         look-x: root.look-x;
         look-y: root.look-y;
         music: root.music;
+        hud: root.hud;
         tabs: root.tabs;
         tab: root.tab;
         settings-label: root.settings-label;
@@ -48,5 +52,7 @@ export component IslandWindow inherits Window {
         music-control(action) => { root.music-control(action); }
         music-action => { root.music-action(); }
         toggle-lyrics => { root.toggle-lyrics(); }
+        volume-changed(v) => { root.volume-changed(v); }
+        volume-mute-toggled => { root.volume-mute-toggled(); }
     }
 }

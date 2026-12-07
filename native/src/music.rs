@@ -10,6 +10,7 @@ use crate::{
     palette::Song,
     settings::{Language, Settings},
     strings::{t, tv},
+    volume::Volume,
     LyricRow, MusicView, RailTab,
 };
 
@@ -27,6 +28,8 @@ pub struct MediaState {
     pub lyrics: LyricsState,
     pub lyrics_track: String,
     pub lyrics_gen: u64,
+    pub volume: Option<Volume>,
+    pub volume_err: bool,
 }
 
 impl MediaState {
@@ -168,6 +171,15 @@ pub fn view(s: &Settings, m: &MediaState, now_ms: i64, lyrics_open: bool, k: f64
     }
     if s.lyrics_enabled {
         fill_lyrics(&mut v, lang, m, n, pos);
+    }
+    if let Some(vol) = m.volume {
+        v.has_volume = true;
+        v.volume_muted = vol.muted;
+        v.volume = if vol.muted { 0.0 } else { vol.level.clamp(0.0, 1.0) };
+        v.l_volume = t(lang, "music.volume").into();
+        v.l_mute = t(lang, if vol.muted { "music.unmute" } else { "music.mute" }).into();
+    } else if m.volume_err {
+        v.volume_err = t(lang, "music.noAudio").into();
     }
     v.error = m.error.as_str().into();
     v
@@ -338,5 +350,26 @@ mod tests {
     fn the_rail_has_the_music_tab_with_its_label() {
         let tabs = tabs(Id);
         assert_eq!((tabs.row_count(), tabs.row_data(0).unwrap().label.as_str()), (1, "Musik"));
+    }
+
+    #[test]
+    fn volume_fields_reflect_level_mute_and_missing_device() {
+        let s = Settings::default();
+        let mut m = state(Some(track(true)));
+        m.volume = Some(Volume { level: 0.65, muted: false });
+        let v = view(&s, &m, 5_000, false, 1.0);
+        assert!(v.has_volume && !v.volume_muted);
+        assert!((v.volume - 0.65).abs() < 1e-6);
+        assert_eq!(v.l_mute, "Mute");
+
+        m.volume = Some(Volume { level: 0.65, muted: true });
+        let vm = view(&Settings { language: Id, ..s.clone() }, &m, 5_000, false, 1.0);
+        assert!(vm.has_volume && vm.volume_muted && vm.volume == 0.0);
+        assert_eq!(vm.l_mute, "Nyalain suara");
+
+        m.volume = None;
+        m.volume_err = true;
+        let ve = view(&s, &m, 5_000, false, 1.0);
+        assert!(!ve.has_volume && ve.volume_err == "No audio device");
     }
 }

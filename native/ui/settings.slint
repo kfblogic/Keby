@@ -50,6 +50,8 @@ export global Tr {
     in property <string> animations;
     in property <string> animations-hint;
     in property <string> indicators;
+    in property <string> hud;
+    in property <string> hud-hint;
     in property <string> mascot;
     in property <string> mascot-hint;
     in property <string> startup;
@@ -175,6 +177,7 @@ export component SettingsWindow inherits Window {
     // Behavior
     in property <int> language-index;
     in property <bool> animations;
+    in property <bool> hud;
     in property <bool> mascot;
     in property <bool> startup;
     // Shortcuts
@@ -213,6 +216,7 @@ export component SettingsWindow inherits Window {
     callback theme-picked(int);
     callback language-picked(int);
     callback animations-toggled(bool);
+    callback hud-toggled(bool);
     callback mascot-toggled(bool);
     callback startup-toggled(bool);
     callback shortcut-key(string, bool, bool, bool, bool) -> bool;
@@ -603,6 +607,15 @@ export component SettingsWindow inherits Window {
                             CardTitle { text: Tr.indicators; }
                             Card {
                                 Row {
+                                    label: Tr.hud;
+                                    hint: Tr.hud-hint;
+                                    Toggle {
+                                        checked: root.hud;
+                                        toggled(v) => { root.hud-toggled(v); }
+                                    }
+                                }
+                                Row {
+                                    separator: true;
                                     label: Tr.mascot;
                                     hint: Tr.mascot-hint;
                                     Toggle {

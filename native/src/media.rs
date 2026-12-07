@@ -29,6 +29,41 @@ const MAX_COVER_BYTES: u64 = 4 * 1024 * 1024;
 const COVER_SIDE: u32 = 400;
 /// The coarse copy the colours are taken from (useCoverTint.ts draws a 24x24 canvas).
 const COARSE: usize = 24;
+/// Players like Bitchord or browsers often publish title/artist before downloading the cover.
+const MAX_COVER_TRIES: u8 = 8;
+
+#[derive(Default)]
+struct CoverTracker {
+    key: String,
+    done: bool,
+    tries: u8,
+}
+
+impl CoverTracker {
+    fn reset(&mut self) {
+        self.key.clear();
+        self.done = false;
+        self.tries = 0;
+    }
+
+    fn should_fetch(&mut self, track_key: &str) -> bool {
+        if self.key != track_key {
+            self.key = track_key.to_string();
+            self.done = false;
+            self.tries = 0;
+            return true;
+        }
+        !self.done && self.tries < MAX_COVER_TRIES
+    }
+
+    fn record(&mut self, got_cover: bool) {
+        if got_cover {
+            self.done = true;
+        } else {
+            self.tries = self.tries.saturating_add(1);
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NowPlaying {
@@ -172,16 +207,24 @@ fn downsample(rgba: &[u8], w: usize, h: usize, n: usize) -> Vec<u8> {
     out
 }
 
-fn cover(session: &Session) -> windows::core::Result<Option<Cover>> {
+fn cover(session: &Session, first_try: bool) -> windows::core::Result<Option<Cover>> {
     let props = session.TryGetMediaPropertiesAsync()?.join()?;
     let Ok(thumb) = props.Thumbnail() else {
-        log::info!("media cover: player offers no thumbnail");
+        if first_try {
+            log::info!("media cover: player offers no thumbnail");
+        } else {
+            log::debug!("media cover: still no thumbnail");
+        }
         return Ok(None);
     };
     let stream = thumb.OpenReadAsync()?.join()?;
     let size = stream.Size()?;
     if size == 0 || size > MAX_COVER_BYTES {
-        log::info!("media cover: thumbnail stream size {size} unusable");
+        if first_try {
+            log::info!("media cover: thumbnail stream size {size} unusable");
+        } else {
+            log::debug!("media cover: thumbnail stream size {size} unusable");
+        }
         return Ok(None);
     }
     // Windows decodes (JPEG, PNG, ... whatever the player sends) and scales it down in one step.
@@ -216,7 +259,7 @@ pub fn start(enabled: Arc<AtomicBool>) {
         let mut mgr: Option<SessionManager> = None;
         // None until the first announcement: the UI needs to hear "nothing" once, too.
         let mut last: Option<Option<NowPlaying>> = None;
-        let mut cover_key = String::new();
+        let mut covers = CoverTracker::default();
         loop {
             let on = enabled.load(Ordering::Relaxed);
             if on && mgr.is_none() {
@@ -229,26 +272,37 @@ pub fn start(enabled: Arc<AtomicBool>) {
                     None
                 })
             });
-            if last.as_ref() != Some(&next) {
-                // Fetch the cover before announcing a new track, so the UI can show it at once.
-                let update = match (&next, &session) {
-                    (Some(n), Some(s)) if n.track_key != cover_key => {
-                        cover_key = n.track_key.clone();
-                        match cover(s) {
-                            Ok(Some(c)) => CoverUpdate::Set(c),
-                            Ok(None) => CoverUpdate::None,
-                            Err(e) => {
+            let changed = last.as_ref() != Some(&next);
+            let update = match (&next, &session) {
+                (Some(n), Some(s)) if covers.should_fetch(&n.track_key) => {
+                    let first_try = covers.tries == 0;
+                    match cover(s, first_try) {
+                        Ok(Some(c)) => {
+                            covers.record(true);
+                            Some(CoverUpdate::Set(c))
+                        }
+                        Ok(None) => {
+                            covers.record(false);
+                            changed.then_some(CoverUpdate::None)
+                        }
+                        Err(e) => {
+                            if first_try {
                                 log::warn!("media cover failed: {e}");
-                                CoverUpdate::None
+                            } else {
+                                log::debug!("media cover retry failed: {e}");
                             }
+                            covers.record(false);
+                            changed.then_some(CoverUpdate::None)
                         }
                     }
-                    (Some(_), _) => CoverUpdate::Keep,
-                    (None, _) => {
-                        cover_key.clear();
-                        CoverUpdate::None
-                    }
-                };
+                }
+                (Some(_), _) => changed.then_some(CoverUpdate::Keep),
+                (None, _) => {
+                    covers.reset();
+                    changed.then_some(CoverUpdate::None)
+                }
+            };
+            if let Some(update) = update {
                 last = Some(next.clone());
                 if slint::invoke_from_event_loop(move || Island::with(|i| i.media_changed(next, update))).is_err() {
                     return; // the event loop is gone: the app is closing
@@ -346,5 +400,33 @@ mod tests {
         assert_eq!(downsample(&px, 4, 2, 2), [200, 0, 0, 255, 0, 0, 100, 255, 200, 0, 0, 255, 0, 0, 100, 255]);
         // Smaller than the grid: cells repeat pixels instead of reading past the picture.
         assert_eq!(downsample(&[9, 8, 7, 255], 1, 1, 2).len(), 16);
+    }
+
+    #[test]
+    fn cover_tracker_retries_until_cover_arrives_or_limit_reached() {
+        let mut c = CoverTracker::default();
+        assert!(c.should_fetch("a"));
+        c.record(true);
+        assert!(!c.should_fetch("a"), "already got cover for track a");
+
+        // Track b misses twice, then arrives on try #3.
+        assert!(c.should_fetch("b"));
+        c.record(false);
+        assert!(c.should_fetch("b"));
+        c.record(false);
+        assert!(c.should_fetch("b"));
+        c.record(true);
+        assert!(!c.should_fetch("b"));
+
+        // Track c keeps missing and stops after MAX_COVER_TRIES.
+        for _ in 0..MAX_COVER_TRIES {
+            assert!(c.should_fetch("c"));
+            c.record(false);
+        }
+        assert!(!c.should_fetch("c"));
+
+        // Reset allows re-fetching the same track after playback stops and resumes.
+        c.reset();
+        assert!(c.should_fetch("c"));
     }
 }

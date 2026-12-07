@@ -415,6 +415,7 @@ fn build() -> Result<Rc<Window>, slint::PlatformError> {
     // Behavior
     ui.on_language_picked(|i| commit(|s| s.language = if i == 1 { Language::Id } else { Language::En }));
     ui.on_animations_toggled(|v| commit(|s| s.animations = v));
+    ui.on_hud_toggled(|v| commit(|s| s.hud_enabled = v));
     ui.on_mascot_toggled(|v| commit(|s| s.mascot_enabled = v));
     ui.on_startup_toggled(set_startup);
 
@@ -533,6 +534,7 @@ impl Window {
         // Behavior
         ui.set_language_index((lang == Language::Id) as i32);
         ui.set_animations(s.animations);
+        ui.set_hud(s.hud_enabled);
         ui.set_mascot(s.mascot_enabled);
         // The switch shows the Run entry itself: that is what decides whether Keby starts.
         ui.set_startup(deps().is_some_and(|d| (d.startup_is_on)()));
@@ -606,6 +608,8 @@ impl Window {
         tr.set_animations(t(lang, "set.animations").into());
         tr.set_animations_hint(t(lang, "set.animationsHint").into());
         tr.set_indicators(t(lang, "set.indicators").into());
+        tr.set_hud(t(lang, "set.hud").into());
+        tr.set_hud_hint(t(lang, "set.hudHint").into());
         tr.set_mascot(t(lang, "set.mascot").into());
         tr.set_mascot_hint(t(lang, "set.mascotHint").into());
         tr.set_startup(t(lang, "set.startup").into());
@@ -790,6 +794,7 @@ mod tests {
             assert_eq!(w.ui.get_pane_title(), "Perilaku");
             assert_eq!(w.ui.global::<Tr>().get_animations(), "Animasi");
             w.ui.invoke_animations_toggled(false);
+            w.ui.invoke_hud_toggled(false);
             w.ui.invoke_mascot_toggled(false);
             // Search in either language narrows the sidebar.
             w.ui.invoke_search_edited("hotkey".into());
@@ -803,7 +808,7 @@ mod tests {
             assert!(STARTUP.load(Ordering::SeqCst) && w.ui.get_startup());
         });
         let s = current().unwrap();
-        assert_eq!((s.language, s.animations, s.mascot_enabled, s.launch_at_startup), (Id, false, false, true));
+        assert_eq!((s.language, s.animations, s.hud_enabled, s.mascot_enabled, s.launch_at_startup), (Id, false, false, false, true));
         STARTUP.store(false, Ordering::SeqCst);
     }
 

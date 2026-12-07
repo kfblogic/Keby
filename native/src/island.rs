@@ -18,6 +18,7 @@ use slint::{Color, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffe
 use crate::{
     clock,
     db::Db,
+    hud::{self, Hud},
     layout::{lyrics_width, pill_size, shape_radius, shape_size, window_size, Size, FLOAT_TOP},
     lyrics::{self, Lyrics, LyricsState},
     media::{self, live_position, Action, CoverUpdate, NowPlaying},
@@ -27,12 +28,16 @@ use crate::{
     palette, settings_window,
     settings::{NotchStyle, Settings, Theme},
     strings::t,
-    IslandWindow, MusicView, PillStyle, RailTab,
+    volume::{self, Volume},
+    HudView, IslandWindow, MusicView, PillStyle, RailTab,
 };
 
 // Same delays as useIsland.ts: a passing cursor doesn't open it, a brief exit doesn't close it.
 const HOVER_OPEN: Duration = Duration::from_millis(120);
 const HOVER_CLOSE: Duration = Duration::from_millis(350);
+/// How long a system indicator stays in the pill.
+const HUD_MS: Duration = Duration::from_millis(1600);
+const HUD_NAMED_MS: Duration = Duration::from_millis(2600);
 /// Keby naps after this long without the island changing mode (SLEEP_AFTER_MS in Island.tsx).
 const SLEEP_AFTER: Duration = Duration::from_secs(2 * 60);
 /// The pill's size animation (ANIM_MS in IslandShape.tsx).
@@ -84,9 +89,9 @@ pub fn toggle_island() {
 
 /// What the pill looks like for these settings, in `mode` at scale `k`. The island and the preview
 /// in Settings both draw from this, so they cannot drift apart.
-pub fn pill_style(s: &Settings, mode: IslandMode, k: f64, media: &MediaState, lyrics_open: bool) -> PillStyle {
-    // Auto-hide: the resting pill is a thin tab (other states that keep it open come later).
-    let tab = s.auto_hide && mode == IslandMode::Compact;
+pub fn pill_style(s: &Settings, mode: IslandMode, k: f64, media: &MediaState, lyrics_open: bool, hud_active: bool) -> PillStyle {
+    // Auto-hide: the resting pill is a thin tab unless a HUD indicator pops it out.
+    let tab = s.auto_hide && mode == IslandMode::Compact && !hud_active;
     let shape = shape_size(mode, k, tab);
     let expanded = pill_size(IslandMode::Expanded, k);
     let extra = if mode == IslandMode::Expanded && lyrics_open { lyrics_width(k) } else { 0.0 };
@@ -123,6 +128,7 @@ pub fn pill_style(s: &Settings, mode: IslandMode, k: f64, media: &MediaState, ly
 pub struct Stage {
     pub style: PillStyle,
     pub music: MusicView,
+    pub hud: HudView,
     pub tabs: ModelRc<RailTab>,
     pub settings_label: SharedString,
 }
@@ -134,6 +140,9 @@ pub struct Island {
     media: RefCell<MediaState>,
     /// "Show now playing", for the poller's thread.
     media_on: Arc<AtomicBool>,
+    /// "System indicators", for the HUD poller's thread.
+    hud_on: Arc<AtomicBool>,
+    hud: RefCell<Option<Hud>>,
     /// The view open in the panel (a rail tab's id).
     tab: Cell<i32>,
     mode: Cell<IslandMode>,
@@ -143,6 +152,7 @@ pub struct Island {
     auto_k: Cell<f64>,
     asleep: Cell<bool>,
     hover_timer: Timer,
+    hud_timer: Timer,
     sleep_timer: Timer,
     clock_timer: Timer,
     progress_timer: Timer,
@@ -158,6 +168,8 @@ impl Island {
             ui: ui.as_weak(),
             db,
             media_on: Arc::new(AtomicBool::new(settings.music_enabled)),
+            hud_on: Arc::new(AtomicBool::new(settings.hud_enabled)),
+            hud: RefCell::default(),
             settings: RefCell::new(settings),
             media: RefCell::default(),
             tab: Cell::new(0),
@@ -166,6 +178,7 @@ impl Island {
             auto_k: Cell::new(1.0),
             asleep: Cell::new(false),
             hover_timer: Timer::default(),
+            hud_timer: Timer::default(),
             sleep_timer: Timer::default(),
             clock_timer: Timer::default(),
             progress_timer: Timer::default(),
@@ -175,6 +188,8 @@ impl Island {
         ui.on_tab_picked(|id| Island::with(|i| i.pick_tab(id)));
         ui.on_music_control(|action| Island::with(|i| i.music_control(&action)));
         ui.on_toggle_lyrics(|| Island::with(|i| i.toggle_lyrics()));
+        ui.on_volume_changed(|v| Island::with(|i| i.set_volume(v)));
+        ui.on_volume_mute_toggled(|| Island::with(|i| i.toggle_mute()));
         ui.on_open_settings(settings_window::open);
         ui.on_music_action(settings_window::open);
         island.tick_clock();
@@ -200,6 +215,11 @@ impl Island {
     /// New settings from the Settings window: they apply at once.
     pub fn update(&self, settings: Settings) {
         self.media_on.store(settings.music_enabled, Ordering::Relaxed);
+        self.hud_on.store(settings.hud_enabled, Ordering::Relaxed);
+        if !settings.hud_enabled {
+            *self.hud.borrow_mut() = None;
+            self.hud_timer.stop();
+        }
         *self.settings.borrow_mut() = settings;
         self.tick_clock();
         self.sync_lyrics();
@@ -260,7 +280,7 @@ impl Island {
 
     fn apply(&self) {
         let stage = self.stage(self.mode.get());
-        let (playing, asleep) = (self.media.borrow().playing(&self.settings.borrow()), self.asleep.get());
+        let (playing, asleep, hud_active) = (self.media.borrow().playing(&self.settings.borrow()), self.asleep.get(), self.hud.borrow().is_some());
         // The gap above a floating pill counts as part of it for the cursor: the screen edge stays a target.
         let style = &stage.style;
         self.pill.store(pack(Size { width: style.width as f64, height: (style.height + style.top) as f64 }), Ordering::Relaxed);
@@ -268,10 +288,11 @@ impl Island {
         let Some(ui) = self.ui.upgrade() else { return };
         ui.set_pill(stage.style);
         ui.set_music(stage.music);
+        ui.set_hud(stage.hud);
         ui.set_tabs(stage.tabs);
         ui.set_tab(self.tab.get());
         ui.set_settings_label(stage.settings_label);
-        ui.set_mood(pick_mood(MoodInput { playing, ..MoodInput::new(self.mode.get(), asleep) }).name().into());
+        ui.set_mood(pick_mood(MoodInput { playing, hud: hud_active, ..MoodInput::new(self.mode.get(), asleep) }).name().into());
     }
 
     /// The cursor entered or left the pill. Restarting the timer cancels the pending change.
@@ -285,6 +306,70 @@ impl Island {
     /// Start asking Windows what is playing.
     pub fn start_media(&self) {
         media::start(self.media_on.clone());
+    }
+
+    /// Start watching system indicators (Caps Lock, volume, brightness, Bluetooth, Wi-Fi).
+    pub fn start_hud(&self) {
+        hud::start(self.hud_on.clone());
+        volume::refresh_async();
+    }
+
+    pub fn hud_changed(&self, h: Hud) {
+        if !self.settings.borrow().hud_enabled {
+            return;
+        }
+        let dur = if h.is_named() { HUD_NAMED_MS } else { HUD_MS };
+        *self.hud.borrow_mut() = Some(h);
+        self.wake();
+        self.hud_timer.start(TimerMode::SingleShot, dur, || {
+            Island::with(|i| {
+                *i.hud.borrow_mut() = None;
+                i.apply();
+            })
+        });
+        self.apply();
+    }
+
+    pub fn volume_updated(&self, res: Result<Volume, String>) {
+        {
+            let mut m = self.media.borrow_mut();
+            match res {
+                Ok(v) => {
+                    m.volume = Some(v);
+                    m.volume_err = false;
+                }
+                Err(_) => {
+                    m.volume = None;
+                    m.volume_err = true;
+                }
+            }
+        }
+        self.apply();
+    }
+
+    pub fn set_volume(&self, level: f32) {
+        let clamped = volume::clamp_level(level);
+        if let Some(v) = self.media.borrow_mut().volume.as_mut() {
+            v.level = clamped;
+            if clamped > 0.0 {
+                v.muted = false;
+            }
+        }
+        self.apply();
+        volume::set_async(Some(clamped), None);
+    }
+
+    pub fn toggle_mute(&self) {
+        let next_muted = {
+            let mut m = self.media.borrow_mut();
+            let next = m.volume.map(|v| !v.muted).unwrap_or(true);
+            if let Some(v) = m.volume.as_mut() {
+                v.muted = next;
+            }
+            next
+        };
+        self.apply();
+        volume::set_async(None, Some(next_muted));
     }
 
     /// The poller's word: what plays now, and what its cover looks like.
@@ -407,10 +492,12 @@ impl Island {
         let lyrics_open = self.lyrics_box_open();
         let s = self.settings.borrow();
         let m = self.media.borrow();
+        let hud = self.hud.borrow();
         let k = self.k();
         Stage {
-            style: pill_style(&s, mode, k, &m, lyrics_open),
+            style: pill_style(&s, mode, k, &m, lyrics_open, hud.is_some()),
             music: music::view(&s, &m, media::now_ms(), lyrics_open, k),
+            hud: hud::view(s.language, hud.as_ref()),
             tabs: music::tabs(s.language),
             settings_label: t(s.language, "island.settings").into(),
         }
@@ -471,7 +558,7 @@ mod tests {
     }
 
     fn style(s: &Settings, mode: IslandMode, k: f64) -> PillStyle {
-        pill_style(s, mode, k, &MediaState::default(), false)
+        pill_style(s, mode, k, &MediaState::default(), false, false)
     }
 
     #[test]
@@ -511,7 +598,7 @@ mod tests {
     fn a_playing_song_takes_over_the_pill_and_its_colours() {
         let s = Settings::default();
         let mut m = MediaState::default();
-        assert!(!pill_style(&s, IslandMode::Compact, 1.0, &m, false).playing);
+        assert!(!pill_style(&s, IslandMode::Compact, 1.0, &m, false, false).playing);
         m.now = Some(NowPlaying {
             app: "Spotify".into(),
             title: "t".into(),
@@ -527,17 +614,21 @@ mod tests {
             track_key: "k".into(),
         });
         m.song = Some(palette::Song { tint: [200, 50, 50], pair: Some(([80, 20, 20], [20, 20, 80])) });
-        let st = pill_style(&s, IslandMode::Compact, 1.0, &m, false);
+        let st = pill_style(&s, IslandMode::Compact, 1.0, &m, false, false);
         assert!(st.playing);
         // The lamp's light is the song's, lifted: (236, 121, 121).
         assert_eq!(st.light, Color::from_rgb_u8(236, 121, 121));
         // Not following: the preset's light, though the song still plays.
-        let own = pill_style(&Settings { color_follow_music: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false);
+        let own = pill_style(&Settings { color_follow_music: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false, false);
         assert!(own.playing && own.light != st.light);
         // The feature off: nothing plays as far as the pill is concerned.
-        assert!(!pill_style(&Settings { music_enabled: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false).playing);
+        assert!(!pill_style(&Settings { music_enabled: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false, false).playing);
         // Open lyrics widens only the expanded panel.
-        let wide = pill_style(&s, IslandMode::Expanded, 1.0, &m, true);
+        let wide = pill_style(&s, IslandMode::Expanded, 1.0, &m, true, false);
         assert_eq!((wide.width, wide.panel_width), (740.0, 740.0));
+        // A HUD pops an auto-hidden resting pill back out.
+        let hidden = Settings { auto_hide: true, ..s };
+        assert!(pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, false).tab);
+        assert!(!pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, true).tab);
     }
 }

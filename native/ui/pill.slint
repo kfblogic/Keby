@@ -36,6 +36,162 @@ export struct PillStyle {
     on-light: color,
 }
 
+export struct HudView {
+    active: bool,
+    // "bar", "toggle", "named"
+    mode: string,
+    // "volume", "mute", "sun", "caps", "bluetooth", "wifi", "wifiOff"
+    icon: string,
+    accent: bool,
+    title: string,
+    sub: string,
+    level: float,
+    percent: string,
+}
+
+component HudIcon inherits Rectangle {
+    in property <string> icon;
+    in property <bool> active;
+    in property <color> ink;
+    in property <color> light;
+
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: root.active ? root.light.with-alpha(0.2) : root.ink.with-alpha(0.1);
+    property <color> fg: root.active ? root.light : root.ink;
+
+    if root.icon == "volume" || root.icon == "mute": Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M11 5L6 9H3v6h3l5 4z";
+        fill: root.fg;
+    }
+    if root.icon == "volume" || root.icon == "mute": Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon == "mute"
+            ? "M16 9l5 6M21 9l-5 6"
+            : "M15.5 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10";
+        stroke: root.fg;
+        stroke-width: 2.2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    if root.icon != "volume" && root.icon != "mute": Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon == "bluetooth" ? "M7 7l10 10-5 4V3l5 4L7 17"
+            : root.icon == "wifi" ? "M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"
+            : root.icon == "wifiOff" ? "M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01M3 3l18 18"
+            : root.icon == "caps" ? "M12 4L5 11h4v5h6v-5h4zM9 20h6"
+            : "M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4";
+        stroke: root.fg;
+        stroke-width: 2.2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+}
+
+component HudRow inherits Rectangle {
+    in property <HudView> hud;
+    in property <color> ink;
+    in property <color> light;
+    in property <bool> mascot;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+
+        if root.mascot && root.hud.mode != "bar": Rectangle {
+            width: 22px;
+            Lamp {
+                y: (parent.height - self.height) / 2;
+                size: 22px;
+                mood: "whoa";
+                light: root.light;
+                text-color: root.ink;
+            }
+        }
+        Rectangle {
+            width: 24px;
+            HudIcon {
+                y: (parent.height - self.height) / 2;
+                icon: root.hud.icon;
+                active: root.hud.accent;
+                ink: root.ink;
+                light: root.light;
+            }
+        }
+        if root.hud.mode == "bar": Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 6px;
+                border-radius: 3px;
+                background: root.ink.with-alpha(0.15);
+                clip: true;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width * clamp(root.hud.level, 0, 1);
+                    border-radius: 3px;
+                    background: root.light;
+                    animate width { duration: 100ms; easing: ease-out; }
+                }
+            }
+        }
+        if root.hud.mode == "bar": Text {
+            width: 30px;
+            text: root.hud.percent;
+            color: root.ink;
+            opacity: 0.7;
+            font-size: 12px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        if root.hud.mode != "bar": Text {
+            horizontal-stretch: 1;
+            text: root.hud.title;
+            color: root.ink;
+            font-size: 13px;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.hud.mode == "toggle": Rectangle {
+            width: 8px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.hud.accent ? root.light : root.ink.with-alpha(0.25);
+            }
+        }
+        if root.hud.mode == "named" && root.hud.sub != "": Text {
+            text: root.hud.sub;
+            color: root.ink;
+            opacity: 0.6;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+}
+
 // The island: the pill with its ears, centred at the top of whatever area it fills.
 export component PillView inherits Rectangle {
     in property <PillStyle> pill;
@@ -46,6 +202,7 @@ export component PillView inherits Rectangle {
     in property <float> look-y: 0;
     in property <length> ear: 10px;
     in property <MusicView> music;
+    in property <HudView> hud;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -54,6 +211,8 @@ export component PillView inherits Rectangle {
     callback music-control(string);
     callback music-action();
     callback toggle-lyrics();
+    callback volume-changed(float);
+    callback volume-mute-toggled();
 
     // Keby sits in the Music view's corner while a song plays (moves to the rail when lyrics are open so he doesn't cover text).
     property <bool> keby-home: root.pill.mascot && root.tab == 0 && root.music.state == "playing" && !(root.music.lyrics-enabled && root.music.lyrics-open);
@@ -139,7 +298,7 @@ export component PillView inherits Rectangle {
             y: 0px;
             width: parent.width;
             height: root.pill.head-height;
-            opacity: (root.pill.expanded || root.pill.tab || root.pill.playing) ? 0 : 1;
+            opacity: (root.pill.expanded || root.pill.tab || root.pill.playing || root.hud.active) ? 0 : 1;
             animate opacity { duration: 140ms; delay: 80ms; }
 
             HorizontalLayout {
@@ -195,17 +354,32 @@ export component PillView inherits Rectangle {
             y: 0px;
             width: root.pill.head-width;
             height: root.pill.head-height;
-            opacity: (root.pill.playing && !root.pill.expanded && !root.pill.tab) ? 1 : 0;
+            opacity: (root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active) ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 140ms; delay: 80ms; }
             music: root.music;
             ink: root.pill.ink;
             light: root.pill.light;
-            moving: root.pill.anim > 0ms && root.pill.playing && !root.pill.expanded && !root.pill.tab;
+            moving: root.pill.anim > 0ms && root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.hud.active;
             mascot: root.pill.mascot;
             mood: root.mood;
             look-x: root.look-x;
             look-y: root.look-y;
+        }
+
+        // System indicator HUD (volume, brightness, Caps Lock, Bluetooth, Wi-Fi).
+        HudRow {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: root.pill.head-width;
+            height: root.pill.head-height;
+            opacity: (root.hud.active && !root.pill.expanded && !root.pill.tab) ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 120ms; }
+            hud: root.hud;
+            ink: root.pill.ink;
+            light: root.pill.light;
+            mascot: root.pill.mascot;
         }
 
         // The expanded panel. It is laid out at its full size and centred, so growing the pill
@@ -234,6 +408,8 @@ export component PillView inherits Rectangle {
                 control(action) => { root.music-control(action); }
                 action => { root.music-action(); }
                 toggle-lyrics => { root.toggle-lyrics(); }
+                volume-changed(v) => { root.volume-changed(v); }
+                volume-mute-toggled => { root.volume-mute-toggled(); }
             }
             // Keby in the corner while a song plays; otherwise at the end of the rail.
             if root.keby-home: Lamp {

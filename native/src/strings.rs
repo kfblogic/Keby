@@ -90,6 +90,11 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
             "Animasi buka, tutup, sama pas muncul. Kalau Windows diatur buat kurangin animasi, itu tetap diikutin.",
         ),
         "set.indicators" => ("Indicators", "Indikator"),
+        "set.hud" => ("System indicators", "Indikator sistem"),
+        "set.hudHint" => (
+            "Show Caps Lock, volume, brightness, Bluetooth and Wi-Fi changes in the notch. Brightness works on laptop screens.",
+            "Tampilin perubahan Caps Lock, volume, kecerahan, Bluetooth, sama Wi-Fi di notch. Kecerahan cuma jalan di layar laptop.",
+        ),
         "set.mascot" => ("Keby the mascot", "Maskot Keby"),
         "set.mascotHint" => (
             "Keby wanders in the notch and reacts: music, files, copies, indicators, loading and errors. Naps after a while.",
@@ -172,6 +177,25 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
         "music.next" => ("Next", "Selanjutnya"),
         "music.play" => ("Play", "Putar"),
         "music.pause" => ("Pause", "Jeda"),
+        "music.volume" => ("Volume", "Volume"),
+        "music.mute" => ("Mute", "Matiin suara"),
+        "music.unmute" => ("Unmute", "Nyalain suara"),
+        "music.noAudio" => ("No audio device", "Nggak ada speaker atau headset"),
+        // HUD
+        "hud.capsOn" => ("Caps Lock on", "Caps Lock nyala"),
+        "hud.capsOff" => ("Caps Lock off", "Caps Lock mati"),
+        "hud.volume" => ("Volume", "Volume"),
+        "hud.muted" => ("Muted", "Suara mati"),
+        "hud.brightness" => ("Brightness", "Kecerahan"),
+        "hud.btOn" => ("Bluetooth on", "Bluetooth nyala"),
+        "hud.btOff" => ("Bluetooth off", "Bluetooth mati"),
+        "hud.btConnected" => ("Connected", "Terhubung"),
+        "hud.btDisconnected" => ("Disconnected", "Terputus"),
+        "hud.wifiOn" => ("Wi-Fi on", "Wi-Fi nyala"),
+        "hud.wifiOff" => ("Wi-Fi off", "Wi-Fi mati"),
+        "hud.wifiConnectedTo" => ("Connected to {ssid}", "Nyambung ke {ssid}"),
+        "hud.wifiConnected" => ("Wi-Fi connected", "Wi-Fi nyambung"),
+        "hud.wifiDisconnected" => ("Wi-Fi disconnected", "Wi-Fi putus"),
         // From Rust (error::tr in the Tauri app), shown under the controls.
         "music.errNothing" => ("Nothing is playing.", "Lagi nggak ada yang diputar."),
         "music.errRefused" => ("The player didn't accept that command.", "Pemutar musiknya nolak perintah itu."),
@@ -245,10 +269,13 @@ mod tests {
             "set.pane.lyrics", "set.lyricsHint", "set.lyricsSourceHint", "set.lyricsFolderHint", "set.openFolder",
             "lyrics.show", "lyrics.hide", "lyrics.loading", "lyrics.notFound", "lyrics.instrumental",
             "lyrics.noSync", "lyrics.error", "lyrics.fromLrclib", "lyrics.fromLocal", "lyrics.errTimeout", "lyrics.errNet", "lyrics.errService",
+            "set.hudHint", "music.volume", "music.mute", "music.unmute", "music.noAudio",
+            "hud.capsOn", "hud.capsOff", "hud.btOn", "hud.btOff", "hud.btConnected", "hud.btDisconnected",
+            "hud.wifiOn", "hud.wifiOff", "hud.wifiConnectedTo", "hud.wifiConnected", "hud.wifiDisconnected",
         ] {
             let (en, id) = pair(key).unwrap();
             assert!(!en.is_empty() && !id.is_empty(), "{key}");
-            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}"] {
+            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}"] {
                 assert_eq!(en.contains(ph), id.contains(ph), "{key} {ph}");
             }
         }

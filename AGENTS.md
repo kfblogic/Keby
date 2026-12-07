@@ -74,4 +74,5 @@ Logika baru yang tidak sepele (cabang, parser, state machine) harus meninggalkan
 
 - Kalau menambah/menghapus file, command, event, atau fitur: perbarui `README.md` (tabel fitur dan fungsi file) dan `docs/ARCHITECTURE.md` (tabel command/event).
 - Kalau status sebuah tahap berubah: perbarui `PROGRESS.md`.
+- Setelah satu fitur selesai dan semua pemeriksaan otomatis lulus (beserta pembaruan dokumen terkait), otomatis jalankan `git add`, `git commit` dengan pesan singkat sesuai fitur, dan `git push` ke remote.
 - Laporkan apa adanya: test yang gagal atau langkah yang dilewati harus disebut.
