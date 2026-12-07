@@ -6,6 +6,7 @@ import { ClipboardView } from "clipboard.slint";
 import { ClaudeView } from "claude.slint";
 import { NotifyPillView, NotifyView } from "notify.slint";
 import { ShelfView, DropView } from "shelf.slint";
+import { ConvertView } from "convert.slint";
 
 // The island window never resizes (same rule as the WebView version): it is as big as the
 // largest panel and the pill animates inside it. Sizes and colours come from Rust (island.rs).
@@ -32,6 +33,7 @@ export component IslandWindow inherits Window {
     in property <NotifyView> notify;
     in property <ShelfView> shelf;
     in property <DropView> drop-view;
+    in property <ConvertView> convert;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -90,6 +92,13 @@ export component IslandWindow inherits Window {
     callback shelf-remove(int);
     callback shelf-drag(int);
     callback shelf-clear();
+    callback convert-toggle-enabled(bool);
+    callback convert-pick-target(int);
+    callback convert-save(int);
+    callback convert-save-all();
+    callback convert-remove(int);
+    callback convert-reveal(int);
+    callback convert-drag(int);
 
     public function focus-clip-quick() {
         pill-view.focus-clip-quick();
@@ -126,6 +135,7 @@ export component IslandWindow inherits Window {
         notify: root.notify;
         shelf: root.shelf;
         drop-view: root.drop-view;
+        convert: root.convert;
         tabs: root.tabs;
         tab: root.tab;
         settings-label: root.settings-label;
@@ -184,5 +194,12 @@ export component IslandWindow inherits Window {
         shelf-remove(id) => { root.shelf-remove(id); }
         shelf-drag(id) => { root.shelf-drag(id); }
         shelf-clear => { root.shelf-clear(); }
+        convert-toggle-enabled(on) => { root.convert-toggle-enabled(on); }
+        convert-pick-target(i) => { root.convert-pick-target(i); }
+        convert-save(id) => { root.convert-save(id); }
+        convert-save-all => { root.convert-save-all(); }
+        convert-remove(id) => { root.convert-remove(id); }
+        convert-reveal(id) => { root.convert-reveal(id); }
+        convert-drag(id) => { root.convert-drag(id); }
     }
 }

@@ -6,6 +6,7 @@ import { ClipboardView, ClipboardPanel } from "clipboard.slint";
 import { ClaudeView, ClaudePillRow, ClaudePanel } from "claude.slint";
 import { NotifyPillView, NotifyView, NotifyPillRow, NotifyPanel } from "notify.slint";
 import { ShelfView, DropView, DropPillRow, ShelfPanel } from "shelf.slint";
+import { ConvertView, ConvertPanel } from "convert.slint";
 
 // Everything about the pill that Settings can change. Rust builds it in one place (island.rs
 // `pill_style`) for both the island and the preview in Settings.
@@ -98,6 +99,8 @@ component ToastRow inherits Rectangle {
                             ? "M12 2.5L13.9 9a2 2 0 0 0 1.2 1.2L21.5 12l-6.4 1.8a2 2 0 0 0-1.2 1.2L12 21.5L10.1 15a2 2 0 0 0-1.2-1.2L2.5 12l6.4-1.8A2 2 0 0 0 10.1 9z"
                         : root.toast.icon == "shelf"
                             ? "M4 8h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8zM3 8l2-4h14l2 4M9 13h6"
+                        : root.toast.icon == "convert"
+                            ? "M4 9h13l-3.5-3.5M20 15H7l3.5 3.5"
                             : "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0";
                     stroke: root.light;
                     stroke-width: 2.2px;
@@ -284,6 +287,7 @@ export component PillView inherits Rectangle {
     in property <NotifyView> notify;
     in property <ShelfView> shelf;
     in property <DropView> drop-view;
+    in property <ConvertView> convert;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -342,6 +346,13 @@ export component PillView inherits Rectangle {
     callback shelf-remove(int);
     callback shelf-drag(int);
     callback shelf-clear();
+    callback convert-toggle-enabled(bool);
+    callback convert-pick-target(int);
+    callback convert-save(int);
+    callback convert-save-all();
+    callback convert-remove(int);
+    callback convert-reveal(int);
+    callback convert-drag(int);
 
     public function focus-clip-quick() {
         clip-panel.focus-quick();
@@ -732,6 +743,23 @@ export component PillView inherits Rectangle {
                 resume => { root.timer-resume(); }
                 stop => { root.timer-stop(); }
                 focus-window => { root.focus-window(); }
+            }
+            if root.tab == 7: ConvertPanel {
+                x: 16px;
+                y: 46px;
+                width: parent.width - 32px;
+                height: parent.height - 46px - 16px;
+                v: root.convert;
+                ink: root.pill.ink;
+                light: root.pill.light;
+                mascot: root.pill.mascot;
+                toggle-enabled(on) => { root.convert-toggle-enabled(on); }
+                pick-target(i) => { root.convert-pick-target(i); }
+                save-item(id) => { root.convert-save(id); }
+                save-all => { root.convert-save-all(); }
+                remove-item(id) => { root.convert-remove(id); }
+                reveal-item(id) => { root.convert-reveal(id); }
+                drag-item(id) => { root.convert-drag(id); }
             }
             if root.tab == 8: ClaudePanel {
                 x: 16px;

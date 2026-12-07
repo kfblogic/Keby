@@ -19,6 +19,7 @@ use crate::{
     claude::{self, ClaudeMsg, ClaudeState, TAB_CLAUDE},
     clipboard::{self, Captured, ClipboardState},
     clock,
+    convert::{self, ConvertMsg, ConvertState, TAB_CONVERT},
     db::Db,
     dropzone::{self, DragMsg, DropZone},
     hud::{self, Hud},
@@ -37,7 +38,7 @@ use crate::{
     tasks::{self, CalendarState, Phase, TasksMsg, TimerEngine, BREAK_MIN, FOCUS_MIN, TAB_CALENDAR, TAB_TIMER, TOAST_MS},
     volume::{self, Volume},
     weather::{self, WeatherState},
-    win, CalendarView, ClaudeView, ClipboardView, DropView, HudView, IslandWindow, MusicView, NotifyPillView, NotifySettingsView, NotifyView, PillStyle, RailTab, ShelfView, TimerView, ToastView,
+    win, CalendarView, ClaudeView, ClipboardView, ConvertSettingsView, ConvertView, DropView, HudView, IslandWindow, MusicView, NotifyPillView, NotifySettingsView, NotifyView, PillStyle, RailTab, ShelfView, TimerView, ToastView,
     WeatherBadge, WeatherSettingsView, WeatherView,
 };
 
@@ -164,6 +165,7 @@ pub struct Stage {
     pub notify: NotifyView,
     pub shelf: ShelfView,
     pub drop_view: DropView,
+    pub convert: ConvertView,
     pub tabs: ModelRc<RailTab>,
     pub settings_label: SharedString,
 }
@@ -192,6 +194,7 @@ pub struct Island {
     claude: RefCell<ClaudeState>,
     notify: RefCell<NotifyState>,
     shelf: RefCell<ShelfState>,
+    convert: RefCell<ConvertState>,
     convert_on: Arc<AtomicBool>,
     toast: RefCell<Option<ToastState>>,
     clip_search_focused: Cell<bool>,
@@ -246,6 +249,7 @@ impl Island {
             claude: RefCell::new(ClaudeState::new()),
             notify: RefCell::new(notify_state),
             shelf: RefCell::default(),
+            convert: RefCell::default(),
             convert_on,
             toast: RefCell::default(),
             clip_search_focused: Cell::new(false),
@@ -335,6 +339,13 @@ impl Island {
         ui.on_shelf_remove(|id| Island::with(|i| i.shelf_remove(id as i64)));
         ui.on_shelf_drag(|id| Island::with(|i| i.shelf_drag(id as i64)));
         ui.on_shelf_clear(|| Island::with(|i| i.shelf_clear()));
+        ui.on_convert_toggle_enabled(|on| Island::with(|i| i.convert_toggle_enabled(on)));
+        ui.on_convert_pick_target(|idx| Island::with(|i| i.convert_pick_target(idx)));
+        ui.on_convert_save(|id| Island::with(|i| i.convert_save(id)));
+        ui.on_convert_save_all(|| Island::with(|i| i.convert_save_all()));
+        ui.on_convert_remove(|id| Island::with(|i| i.convert_remove(id)));
+        ui.on_convert_reveal(|id| Island::with(|i| i.convert_reveal(id)));
+        ui.on_convert_drag(|id| Island::with(|i| i.convert_drag(id)));
         island.refresh_clipboard_list();
         island.refresh_shelf();
         island.tick_clock();
@@ -643,6 +654,7 @@ impl Island {
         ui.set_notify(stage.notify);
         ui.set_shelf(stage.shelf);
         ui.set_drop_view(stage.drop_view);
+        ui.set_convert(stage.convert);
         ui.set_tabs(stage.tabs);
         ui.set_tab(self.tab.get());
         ui.set_settings_label(stage.settings_label);
@@ -652,7 +664,7 @@ impl Island {
                 hud: hud_active,
                 toast: toast_active,
                 error: weather_err,
-                loading: weather_load || clip_reading || claude_working,
+                loading: weather_load || clip_reading || claude_working || self.convert.borrow().is_busy(),
                 ..MoodInput::new(self.mode.get(), asleep)
             })
             .name()
@@ -704,8 +716,7 @@ impl Island {
             }
             DragMsg::Drop { paths, zone, .. } => {
                 if zone == DropZone::Convert && self.settings.borrow().convert_enabled {
-                    // Feature 13 Convert drop hook.
-                    self.shelf_add(&paths);
+                    self.convert_drop(&paths);
                 } else {
                     self.shelf_add(&paths);
                 }
@@ -793,6 +804,119 @@ impl Island {
             self.shelf.borrow_mut().error = e;
             self.apply();
         }
+    }
+
+    fn convert_drop(&self, paths: &[String]) {
+        if paths.is_empty() {
+            return;
+        }
+        let (target, lang) = {
+            let s = self.settings.borrow();
+            (s.convert_target, s.language)
+        };
+        let batch = self.convert.borrow_mut().enqueue(paths);
+        self.tab.set(TAB_CONVERT);
+        self.show_toast("convert", convert::start_toast(lang, batch.len()));
+        self.peek(convert::PEEK_MS);
+        convert::start_async(batch, target, lang, |msg| {
+            Island::with(|i| i.handle_convert_msg(msg));
+        });
+        self.apply();
+        settings_window::convert_changed();
+    }
+
+    fn handle_convert_msg(&self, msg: ConvertMsg) {
+        let lang = self.settings.borrow().language;
+        match msg {
+            ConvertMsg::Progress { id, progress } => {
+                self.convert.borrow_mut().apply_progress(id, progress);
+            }
+            ConvertMsg::ItemDone { id, outcome } => {
+                self.convert.borrow_mut().apply_outcome(id, outcome);
+                settings_window::convert_changed();
+            }
+            ConvertMsg::BatchDone { ready_names, first_error } => {
+                self.convert.borrow_mut().finish_job();
+                let text = convert::done_toast(lang, &ready_names, first_error.as_deref());
+                self.show_toast("convert", text);
+                if !ready_names.is_empty() || first_error.is_some() {
+                    self.tab.set(TAB_CONVERT);
+                    self.peek(convert::PEEK_MS);
+                }
+                settings_window::convert_changed();
+            }
+        }
+        self.apply();
+    }
+
+    fn convert_toggle_enabled(&self, on: bool) {
+        self.settings.borrow_mut().convert_enabled = on;
+        self.convert_on.store(on, Ordering::Relaxed);
+        self.persist_settings();
+        self.apply();
+        settings_window::convert_changed();
+    }
+
+    fn convert_pick_target(&self, idx: i32) {
+        self.settings.borrow_mut().convert_target = convert::target_from_index(idx);
+        self.persist_settings();
+        self.apply();
+        settings_window::convert_changed();
+    }
+
+    fn convert_save(&self, id: i32) {
+        let lang = self.settings.borrow().language;
+        if let Ok(dest) = self.convert.borrow_mut().save_item(id, lang) {
+            if let Some(db) = self.db.as_deref() {
+                let _ = shelf::add(db, &[dest]);
+                self.refresh_shelf();
+            }
+        }
+        self.apply();
+        settings_window::convert_changed();
+    }
+
+    fn convert_save_all(&self) {
+        let lang = self.settings.borrow().language;
+        let saved = self.convert.borrow_mut().save_all(lang);
+        if !saved.is_empty() {
+            if let Some(db) = self.db.as_deref() {
+                let _ = shelf::add(db, &saved);
+                self.refresh_shelf();
+            }
+        }
+        self.apply();
+        settings_window::convert_changed();
+    }
+
+    fn convert_remove(&self, id: i32) {
+        let lang = self.settings.borrow().language;
+        self.convert.borrow_mut().remove_item(id, lang);
+        self.apply();
+        settings_window::convert_changed();
+    }
+
+    fn convert_reveal(&self, id: i32) {
+        if let Some(path) = self.convert.borrow().path_for_action(id) {
+            let _ = convert::reveal(&path);
+        }
+    }
+
+    fn convert_drag(&self, id: i32) {
+        let Some(path) = self.convert.borrow().path_for_action(id) else { return };
+        let Some(hwnd) = self.ui.upgrade().and_then(|u| win::hwnd_of(u.window())) else { return };
+        let _ = convert::drag_out(hwnd.0 as isize, &path);
+    }
+
+    pub fn convert_clear(&self) {
+        let lang = self.settings.borrow().language;
+        self.convert.borrow_mut().clear(lang);
+        self.apply();
+        settings_window::convert_changed();
+    }
+
+    pub fn convert_settings_view(&self) -> ConvertSettingsView {
+        convert::settings_view(&self.settings.borrow(), &self.convert.borrow())
     }
 
     /// Start asking Windows what is playing.
@@ -1477,6 +1601,7 @@ impl Island {
             notify: notify::view(&s, &n),
             shelf: shelf::view(&s, &self.shelf.borrow()),
             drop_view: shelf::drop_view(&s, self.shelf.borrow().drop_zone),
+            convert: convert::view(&s, &self.convert.borrow()),
             tabs: music::tabs(s.language),
             settings_label: t(s.language, "island.settings").into(),
         }

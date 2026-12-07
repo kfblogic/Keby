@@ -1,0 +1,488 @@
+// File Converter tab inside the island and Settings > Convert pane (V2 look).
+import { Lamp } from "lamp.slint";
+import { Look, Card, Row, Toggle, Segmented, Button } from "controls.slint";
+
+export struct ConvertRow {
+    id: int,
+    name: string,
+    // "converting", "pending", "saved", "error"
+    status: string,
+    // 0..1 while converting, < 0 for indeterminate (Word / LibreOffice)
+    progress: float,
+    error: string,
+    can-save: bool,
+    can-drag: bool,
+    can-reveal: bool,
+    l-remove: string,
+}
+
+export struct ConvertView {
+    enabled: bool,
+    target-index: int,
+    busy: bool,
+    items: [ConvertRow],
+    waiting-count: int,
+    l-auto: string,
+    l-busy: string,
+    l-empty-hint: string,
+    l-waiting: string,
+    l-save: string,
+    l-save-all: string,
+    l-saved: string,
+    l-reveal: string,
+}
+
+export struct ConvertSettingsView {
+    enabled: bool,
+    target-index: int,
+    target-options: [string],
+    item-count: int,
+    pending-count: int,
+    l-enable: string,
+    l-enable-hint: string,
+    l-target: string,
+    l-target-hint: string,
+    l-clear-label: string,
+    l-clear-hint: string,
+    l-clear-btn: string,
+    l-how-section: string,
+    l-how-title: string,
+    l-how-hint: string,
+}
+
+component RowIconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <color> ink;
+    out property <bool> hovered: area.has-hover;
+    callback clicked();
+
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    background: area.has-hover ? root.ink.with-alpha(0.15) : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: root.ink;
+        opacity: area.has-hover ? 1 : 0.65;
+        stroke-width: 2.2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ConvertItemRow inherits Rectangle {
+    in property <ConvertRow> item;
+    in property <color> ink;
+    in property <color> light;
+    in property <string> l-save;
+    in property <string> l-saved;
+    in property <string> l-reveal;
+    callback save-item(int);
+    callback remove-item(int);
+    callback reveal-item(int);
+    callback drag-item(int);
+
+    property <length> press-x: 0px;
+    property <length> press-y: 0px;
+    property <bool> dragged: false;
+    property <bool> hovered: row-area.has-hover || save-btn.hovered || reveal-btn.hovered || remove-btn.hovered;
+
+    height: 28px;
+    border-radius: 8px;
+    background: root.hovered && root.item.status != "converting" ? root.ink.with-alpha(0.1) : transparent;
+
+    row-area := TouchArea {
+        pointer-event(e) => {
+            if (!root.item.can-drag) {
+                return;
+            }
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.press-x = self.mouse-x;
+                root.press-y = self.mouse-y;
+                root.dragged = false;
+            } else if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                root.dragged = false;
+            }
+        }
+        moved => {
+            if (root.item.can-drag && self.pressed && !root.dragged) {
+                if ((self.mouse-x - root.press-x) * (self.mouse-x - root.press-x)
+                    + (self.mouse-y - root.press-y) * (self.mouse-y - root.press-y) >= 16px * 1px) {
+                    root.dragged = true;
+                    root.drag-item(root.item.id);
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 4px;
+        spacing: 7px;
+
+        // Status indicator dot
+        Rectangle {
+            width: 7px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.item.status == "error"
+                    ? #f87171
+                    : (root.item.status == "saved" || root.item.status == "converting")
+                        ? root.light
+                        : root.ink.with-alpha(0.45);
+            }
+        }
+
+        // File name
+        Text {
+            horizontal-stretch: 1;
+            text: root.item.name;
+            color: root.ink;
+            opacity: root.item.status == "converting" ? 0.72 : 0.92;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Progress bar while converting
+        if root.item.status == "converting": Rectangle {
+            width: 64px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: 4px;
+                border-radius: 2px;
+                background: root.ink.with-alpha(0.16);
+                clip: true;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: root.item.progress < 0 ? parent.width : parent.width * clamp(root.item.progress, 0.08, 1);
+                    height: parent.height;
+                    border-radius: 2px;
+                    background: root.item.progress < 0 ? root.light.with-alpha(0.65) : root.light;
+                    animate width { duration: 200ms; easing: ease-out; }
+                }
+            }
+        }
+
+        // Error text
+        if root.item.status == "error": Text {
+            max-width: 170px;
+            text: root.item.error;
+            color: #f87171;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Saved badge
+        if root.item.status == "saved": Text {
+            text: root.l-saved;
+            color: root.light;
+            font-size: 11px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+
+        // Action buttons (when not converting)
+        save-btn := RowIconButton {
+            visible: root.item.can-save;
+            width: root.item.can-save ? 22px : 0px;
+            y: (parent.height - self.height) / 2;
+            icon: "M12 4v11m0 0-4-4m4 4 4-4M5 20h14";
+            label: root.l-save;
+            ink: root.ink;
+            clicked => { root.save-item(root.item.id); }
+        }
+
+        reveal-btn := RowIconButton {
+            visible: root.item.can-reveal;
+            width: root.item.can-reveal ? 22px : 0px;
+            y: (parent.height - self.height) / 2;
+            icon: "M3 7h6l2 2h10v10H3z";
+            label: root.l-reveal;
+            ink: root.ink;
+            clicked => { root.reveal-item(root.item.id); }
+        }
+
+        remove-btn := RowIconButton {
+            visible: root.item.status != "converting";
+            width: root.item.status != "converting" ? 22px : 0px;
+            y: (parent.height - self.height) / 2;
+            icon: "M6 6l12 12M18 6L6 18";
+            label: root.item.l-remove;
+            ink: root.ink;
+            clicked => { root.remove-item(root.item.id); }
+        }
+    }
+}
+
+// Convert view inside the expanded island (TAB_CONVERT = 7).
+export component ConvertPanel inherits Rectangle {
+    in property <ConvertView> v;
+    in property <color> ink;
+    in property <color> light;
+    in property <bool> mascot;
+
+    callback toggle-enabled(bool);
+    callback pick-target(int);
+    callback save-item(int);
+    callback save-all();
+    callback remove-item(int);
+    callback reveal-item(int);
+    callback drag-item(int);
+
+    property <[string]> formats: ["JPG", "PNG", "BMP", "TIFF", "PDF"];
+
+    VerticalLayout {
+        spacing: 8px;
+
+        // Top controls: Convert zone toggle + target format selector
+        HorizontalLayout {
+            height: 24px;
+            spacing: 6px;
+
+            Rectangle {
+                width: auto-row.preferred-width + 8px;
+                height: 24px;
+                border-radius: 12px;
+                background: auto-area.has-hover ? root.ink.with-alpha(0.1) : transparent;
+
+                auto-row := HorizontalLayout {
+                    padding-left: 3px;
+                    padding-right: 6px;
+                    spacing: 7px;
+
+                    Rectangle {
+                        width: 28px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 28px;
+                            height: 16px;
+                            border-radius: 8px;
+                            background: root.v.enabled ? root.light : root.ink.with-alpha(0.22);
+                            Rectangle {
+                                x: root.v.enabled ? 14px : 2px;
+                                y: 2px;
+                                width: 12px;
+                                height: 12px;
+                                border-radius: 6px;
+                                background: #ffffff;
+                                animate x { duration: 150ms; easing: ease-out; }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: root.v.l-auto;
+                        color: root.ink;
+                        opacity: root.v.enabled ? 0.95 : 0.6;
+                        font-size: 11.5px;
+                        vertical-alignment: center;
+                    }
+                }
+                auto-area := TouchArea {
+                    clicked => { root.toggle-enabled(!root.v.enabled); }
+                }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            HorizontalLayout {
+                spacing: 2px;
+                for fmt[idx] in root.formats: Rectangle {
+                    height: 22px;
+                    width: fmt-txt.preferred-width + 12px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 11px;
+                    background: idx == root.v.target-index
+                        ? root.ink.with-alpha(0.16)
+                        : (fmt-area.has-hover ? root.ink.with-alpha(0.1) : transparent);
+
+                    fmt-txt := Text {
+                        text: fmt;
+                        color: root.ink;
+                        opacity: idx == root.v.target-index ? 1 : (fmt-area.has-hover ? 0.9 : 0.5);
+                        font-size: 10.5px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    fmt-area := TouchArea {
+                        clicked => { root.pick-target(idx); }
+                    }
+                }
+            }
+        }
+
+        // Empty state
+        if root.v.items.length == 0: Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-color: root.ink.with-alpha(0.15);
+            border-radius: 16px;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                padding-left: 16px;
+                padding-right: 16px;
+
+                if root.mascot: Rectangle {
+                    height: 48px;
+                    Lamp {
+                        x: (parent.width - self.width) / 2;
+                        size: 48px;
+                        mood: root.v.busy ? "whoa" : "hmm";
+                        light: root.light;
+                        text-color: root.ink;
+                    }
+                }
+                Text {
+                    text: root.v.l-empty-hint;
+                    color: root.ink;
+                    opacity: 0.55;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Conversion queue / results list
+        if root.v.items.length > 0: Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: list-box.preferred-height;
+
+            list-box := VerticalLayout {
+                width: parent.width;
+                spacing: 2px;
+                alignment: start;
+
+                for item in root.v.items: ConvertItemRow {
+                    item: item;
+                    ink: root.ink;
+                    light: root.light;
+                    l-save: root.v.l-save;
+                    l-saved: root.v.l-saved;
+                    l-reveal: root.v.l-reveal;
+                    save-item(id) => { root.save-item(id); }
+                    remove-item(id) => { root.remove-item(id); }
+                    reveal-item(id) => { root.reveal-item(id); }
+                    drag-item(id) => { root.drag-item(id); }
+                }
+            }
+        }
+
+        // Bottom bar when there are pending items waiting to be saved
+        if root.v.waiting-count > 0: HorizontalLayout {
+            height: 26px;
+            spacing: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.v.l-waiting;
+                color: root.ink;
+                opacity: 0.55;
+                font-size: 11px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                height: 24px;
+                width: save-all-txt.preferred-width + 20px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 12px;
+                background: save-all-area.has-hover ? root.light.with-alpha(0.32) : root.light.with-alpha(0.2);
+
+                save-all-txt := Text {
+                    text: root.v.l-save-all;
+                    color: root.light;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                save-all-area := TouchArea {
+                    clicked => { root.save-all(); }
+                }
+            }
+        }
+    }
+}
+
+component ConvertCardTitle inherits Text {
+    color: Look.muted;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+// Settings > Convert pane (pane id 10).
+export component ConvertSettingsPane inherits VerticalLayout {
+    in property <ConvertSettingsView> v;
+
+    callback enabled-toggled(bool);
+    callback target-picked(int);
+    callback clear-clicked();
+
+    spacing: 16px;
+
+    Card {
+        Row {
+            label: root.v.l-enable;
+            hint: root.v.l-enable-hint;
+            Toggle {
+                checked: root.v.enabled;
+                toggled(on) => { root.enabled-toggled(on); }
+            }
+        }
+        Row {
+            separator: true;
+            label: root.v.l-target;
+            hint: root.v.l-target-hint;
+            Segmented {
+                options: root.v.target-options;
+                current: root.v.target-index;
+                picked(i) => { root.target-picked(i); }
+            }
+        }
+        if root.v.item-count > 0: Row {
+            separator: true;
+            label: root.v.l-clear-label;
+            hint: root.v.l-clear-hint;
+            Button {
+                text: root.v.l-clear-btn;
+                clicked => { root.clear-clicked(); }
+            }
+        }
+    }
+
+    ConvertCardTitle { text: root.v.l-how-section; }
+    Card {
+        Row {
+            label: root.v.l-how-title;
+            hint: root.v.l-how-hint;
+        }
+    }
+}

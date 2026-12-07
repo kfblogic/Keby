@@ -443,6 +443,41 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
         "shelf.empty" => ("Drag any file onto the island to keep it here", "Seret file apa aja ke island buat nyimpen di sini"),
         "shelf.reveal" => ("Show in folder", "Buka foldernya"),
         "shelf.remove" => ("Remove from shelf (the file itself is kept)", "Hapus dari shelf (file aslinya tetap aman)"),
+        "island.tab.convert" => ("Convert", "Konversi"),
+        "set.pane.convert" => ("Convert", "Konversi"),
+        "convert.auto" => ("Convert zone on drop", "Zona konversi saat drop"),
+        "convert.target" => ("Convert to", "Ubah ke"),
+        "convert.busy" => ("Converting…", "Lagi dikonversi…"),
+        "convert.hintOn" => ("Drag files onto the notch and drop them on the right half to turn them into {f}. The left half still adds to the shelf.", "Seret file ke notch, lepas di separuh kanan buat diubah jadi {f}. Separuh kiri tetap masuk shelf."),
+        "convert.hintOff" => ("Turn on, pick a format, then drop images or Word documents on the notch.", "Nyalakan, pilih format, terus seret gambar atau dokumen Word ke notch."),
+        "convert.waiting" => ("Waiting in the notch. Save puts it next to the original and on the shelf.", "Masih di notch. Simpan = taruh di sebelah file asli + masuk shelf."),
+        "convert.save" => ("Save", "Simpan"),
+        "convert.saveAll" => ("Save all ({n})", "Simpan semua ({n})"),
+        "convert.saved" => ("Saved", "Tersimpan"),
+        "convert.delete" => ("Delete", "Hapus"),
+        "convert.dismiss" => ("Remove from list", "Hapus dari daftar"),
+        "toast.converting" => ("Converting {n} file(s)…", "Mengonversi {n} file…"),
+        "toast.convertedOne" => ("Ready to save · {name}", "Siap disimpan · {name}"),
+        "toast.convertedMany" => ("{n} files ready to save", "{n} file siap disimpan"),
+        "toast.convertFailed" => ("Couldn't convert · {reason}", "Gagal konversi · {reason}"),
+        "convert.errGone" => ("That converted file is gone", "File hasil konversinya sudah nggak ada"),
+        "convert.errDirGone" => ("The original's folder is gone", "Folder file aslinya sudah nggak ada"),
+        "convert.errNotFile" => ("Not a file", "Bukan file"),
+        "convert.errSame" => ("Already {f}", "Sudah {f}"),
+        "convert.errDocPdfOnly" => ("Documents convert to PDF only", "Dokumen cuma bisa jadi PDF"),
+        "convert.errUnsupported" => ("This file type can't be converted", "Jenis file ini nggak bisa dikonversi"),
+        "convert.errUnreadable" => ("Image unreadable (missing codec?)", "Gambar nggak kebaca (codec belum terpasang?)"),
+        "convert.errWordFailed" => ("Word couldn't convert this document", "Word gagal mengonversi dokumen ini"),
+        "convert.errLibreFailed" => ("LibreOffice couldn't convert this document", "LibreOffice gagal mengonversi dokumen ini"),
+        "convert.errNeedOffice" => ("Word to PDF needs Microsoft Word or LibreOffice", "Word ke PDF butuh Microsoft Word atau LibreOffice"),
+        "convert.errTimeout" => ("Conversion took too long", "Konversi kelamaan"),
+        "set.convertEnable" => ("Convert zone on drop", "Zona konversi saat drop"),
+        "set.convertEnableHint" => ("Splits the drop area in two: left adds to the shelf, right converts to the chosen format.", "Membagi area drop jadi dua: kiri masuk shelf, kanan konversi ke format pilihan."),
+        "set.convertTargetHint" => ("Images convert to JPG, PNG, BMP, TIFF or PDF; Word documents convert to PDF.", "Gambar bisa jadi JPG, PNG, BMP, TIFF, atau PDF; dokumen Word cuma jadi PDF."),
+        "set.convertClear" => ("Clear converted list", "Bersihkan daftar konversi"),
+        "set.convertClearHint" => ("Deletes unsaved results waiting in the notch. Saved files and originals stay untouched.", "Menghapus hasil yang belum disimpan di notch. File yang sudah disimpan dan file asli tetap aman."),
+        "set.convertHow" => ("Local conversion, originals untouched", "Konversi lokal, file asli aman"),
+        "set.convertHowHint" => ("Images use Windows Imaging Component (with EXIF orientation fixed) and PDFs are built locally. Word documents (.doc, .docx, .rtf, .odt) use Microsoft Word or LibreOffice if installed. Results wait in the notch until you save them next to the original or drag them out.", "Gambar pakai Windows Imaging Component (orientasi EXIF dibetulkan) dan PDF dibuat langsung di PC ini. Dokumen Word (.doc, .docx, .rtf, .odt) pakai Microsoft Word atau LibreOffice kalau terpasang. Hasilnya nunggu di notch sampai kamu simpan di sebelah file asli atau seret keluar."),
         _ => return None,
     })
 }
@@ -526,10 +561,19 @@ mod tests {
             "island.drop.convertTitle", "island.drop.convertHint", "toast.shelfOne", "toast.shelfMany",
             "shelf.count.one", "shelf.count.other", "shelf.clearAll", "shelf.empty",
             "shelf.reveal", "shelf.remove",
+            "island.tab.convert", "set.pane.convert", "convert.auto", "convert.target", "convert.busy",
+            "convert.hintOn", "convert.hintOff", "convert.waiting", "convert.save", "convert.saveAll",
+            "convert.saved", "convert.delete", "convert.dismiss", "toast.converting", "toast.convertedOne",
+            "toast.convertedMany", "toast.convertFailed", "convert.errGone", "convert.errDirGone",
+            "convert.errNotFile", "convert.errSame", "convert.errDocPdfOnly", "convert.errUnsupported",
+            "convert.errUnreadable", "convert.errWordFailed", "convert.errLibreFailed",
+            "convert.errNeedOffice", "convert.errTimeout", "set.convertEnable", "set.convertEnableHint",
+            "set.convertTargetHint", "set.convertClear", "set.convertClearHint", "set.convertHow",
+            "set.convertHowHint",
         ] {
             let (en, id) = pair(key).unwrap();
             assert!(!en.is_empty() && !id.is_empty(), "{key}");
-            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}", "{tool}", "{project}", "{event}", "{app}", "{name}", "{f}"] {
+            for ph in ["{n}", "{q}", "{error}", "{shortcut}", "{message}", "{ssid}", "{title}", "{label}", "{t}", "{size}", "{tool}", "{project}", "{event}", "{app}", "{name}", "{f}", "{reason}"] {
                 assert_eq!(en.contains(ph), id.contains(ph), "{key} {ph}");
             }
         }

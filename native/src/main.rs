@@ -6,6 +6,7 @@ mod autostart;
 mod claude;
 mod clipboard;
 mod clock;
+mod convert;
 mod db;
 mod dropzone;
 mod foreground;
@@ -43,6 +44,7 @@ slint::include_modules!();
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     logger::init();
+    convert::clear_pending();
     // A second launch tells the running one to come forward, then exits.
     if !instance::first(tray::activate) {
         log::info!("Keby is already running; told it to come forward");

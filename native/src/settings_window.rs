@@ -15,7 +15,7 @@ use std::{
 use slint::{CloseRequestResponse, Color, ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::{
-    autostart, clipboard, clock,
+    autostart, clipboard, clock, convert,
     db::Db,
     hotkey,
     island::{quick_paste_island, toggle_island, Island},
@@ -28,7 +28,7 @@ use crate::{
     tray,
     watch::{Placement, SharedPlacement},
     weather,
-    win, Look, NavGroup, NavItem, NotifySettingsView, SettingsWindow, Swatch, Tr, WeatherSettingsView,
+    win, ConvertSettingsView, Look, NavGroup, NavItem, NotifySettingsView, SettingsWindow, Swatch, Tr, WeatherSettingsView,
 };
 
 const SAVE_DELAY: Duration = Duration::from_millis(300);
@@ -45,7 +45,7 @@ struct Pane {
     keywords: &'static str,
 }
 
-const PANES: [Pane; 10] = [
+const PANES: [Pane; 11] = [
     Pane {
         id: 0,
         title: "set.pane.appearance",
@@ -108,6 +108,13 @@ const PANES: [Pane; 10] = [
         group: "set.group.features",
         icon: notify::RAIL_ICON,
         keywords: "notifications toast alert whatsapp mute hide body privacy notifikasi pesan bisukan sembunyikan privasi",
+    },
+    Pane {
+        id: 10,
+        title: "set.pane.convert",
+        group: "set.group.features",
+        icon: convert::RAIL_ICON,
+        keywords: "convert file image jpg png bmp tiff pdf word docx libreoffice drop konversi gambar dokumen ubah",
     },
     Pane {
         id: 3,
@@ -253,6 +260,11 @@ pub fn claude_changed() {
 
 /// Notifications state or mute list changed: refresh Settings > Notifications.
 pub fn notify_changed() {
+    with(|w| w.refresh());
+}
+
+/// Convert settings or pending list changed: refresh Settings > Convert.
+pub fn convert_changed() {
     with(|w| w.refresh());
 }
 
@@ -647,6 +659,11 @@ fn build() -> Result<Rc<Window>, slint::PlatformError> {
     ui.on_notify_status_action(|| Island::with(|i| i.notify_status_action()));
     ui.on_notify_unmute_app(|app| Island::with(|i| i.notify_unmute(&app)));
 
+    // Convert
+    ui.on_convert_enabled_toggled(|v| commit(|s| s.convert_enabled = v));
+    ui.on_convert_target_picked(|i| commit(|s| s.convert_target = convert::target_from_index(i)));
+    ui.on_convert_clear(|| Island::with(|i| i.convert_clear()));
+
     // Shortcuts, About
     ui.on_shortcut_key(|text, ctrl, alt, shift, meta| shortcut_key(&text, ctrl, alt, shift, meta));
     ui.on_quick_shortcut_key(|text, ctrl, alt, shift, meta| quick_shortcut_key(&text, ctrl, alt, shift, meta));
@@ -813,6 +830,11 @@ impl Window {
         let mut n_view = NotifySettingsView::default();
         Island::with(|i| n_view = i.notify_settings_view());
         ui.set_notify(n_view);
+
+        // Convert
+        let mut c_view = ConvertSettingsView::default();
+        Island::with(|i| c_view = i.convert_settings_view());
+        ui.set_convert(c_view);
 
         // About
         ui.set_version(env!("CARGO_PKG_VERSION").into());
@@ -996,7 +1018,7 @@ mod tests {
             }
             assert!(!p.icon.is_empty() && !p.keywords.is_empty());
         }
-        assert_eq!(PANES.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 1, 2, 4, 5, 6, 7, 8, 9, 3]);
+        assert_eq!(PANES.iter().map(|p| p.id).collect::<Vec<_>>(), [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 3]);
     }
 
     // The three things that touch Windows, replaced for the tests.
@@ -1083,7 +1105,7 @@ mod tests {
         with(|w| {
             assert_eq!(w.ui.get_pane_title(), "Appearance");
             // The sidebar: Island has three pages, Features five (Music, Lyrics, Weather, Clipboard, Claude), Keby one.
-            assert_eq!(w.ui.get_nav().iter().map(|g| g.items.row_count()).collect::<Vec<_>>(), [3, 6, 1]);
+            assert_eq!(w.ui.get_nav().iter().map(|g| g.items.row_count()).collect::<Vec<_>>(), [3, 7, 1]);
             w.ui.invoke_nav_picked(1);
             assert_eq!((w.ui.get_pane(), w.ui.get_pane_title().as_str()), (1, "Behavior"));
             w.ui.invoke_language_picked(1);

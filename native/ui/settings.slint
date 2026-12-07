@@ -5,6 +5,7 @@ import { WeatherView, WeatherBadge, WeatherSettingsView, WeatherSettingsPane } f
 import { ClipboardView, ClipboardSettingsPane } from "clipboard.slint";
 import { ClaudeSettingsPane } from "claude.slint";
 import { NotifySettingsView, NotifySettingsPane } from "notify.slint";
+import { ConvertSettingsView, ConvertSettingsPane } from "convert.slint";
 import { Look, Card, Row, Segmented, Toggle, SliderRow, PresetTile, Swatch, Button, ShortcutRecorder } from "controls.slint";
 
 export { Look, Swatch }
@@ -250,6 +251,8 @@ export component SettingsWindow inherits Window {
     in property <string> claude-error;
     // Notifications
     in property <NotifySettingsView> notify;
+    // Convert
+    in property <ConvertSettingsView> convert;
     // About
     in property <string> version;
     in property <string> reset-label;
@@ -306,6 +309,9 @@ export component SettingsWindow inherits Window {
     callback notify-hide-body-toggled(bool);
     callback notify-status-action();
     callback notify-unmute-app(string);
+    callback convert-enabled-toggled(bool);
+    callback convert-target-picked(int);
+    callback convert-clear();
 
     HorizontalLayout {
         // Sidebar
@@ -906,6 +912,13 @@ export component SettingsWindow inherits Window {
                             hide-body-toggled(v) => { root.notify-hide-body-toggled(v); }
                             status-action => { root.notify-status-action(); }
                             unmute-app(app) => { root.notify-unmute-app(app); }
+                        }
+
+                        if root.pane == 10: ConvertSettingsPane {
+                            v: root.convert;
+                            enabled-toggled(v) => { root.convert-enabled-toggled(v); }
+                            target-picked(i) => { root.convert-target-picked(i); }
+                            clear-clicked => { root.convert-clear(); }
                         }
 
                         if root.pane == 3: VerticalLayout {
