@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>Tegel</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{width:1440px;height:900px;overflow:hidden;background:#3a3d44;font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;color:#e9dfcc}
+.panel{position:absolute;left:330px;top:0;width:760px;height:380px;border-radius:0 0 40px 40px;background:#1c1a17;overflow:hidden;box-shadow:0 22px 44px #0007;display:grid;grid-template-columns:380px 1fr}
+.tiles{display:grid;grid-template-columns:repeat(4,95px);grid-template-rows:repeat(4,95px)}
+.t{background:var(--bg)}.q1{background:radial-gradient(circle at 0 0,var(--fg) 95px,var(--bg) 95.5px)}.q2{background:radial-gradient(circle at 100% 0,var(--fg) 95px,var(--bg) 95.5px)}.q3{background:radial-gradient(circle at 100% 100%,var(--fg) 95px,var(--bg) 95.5px)}.q4{background:radial-gradient(circle at 0 100%,var(--fg) 95px,var(--bg) 95.5px)}
+.cover{grid-column:2/4;grid-row:2/4;background:#2f6b5e;display:grid;place-items:center;font-size:64px;font-weight:700;color:#e9dfcc}
+.info{padding:40px 38px}h1{font-size:62px;font-weight:600;letter-spacing:-.02em;line-height:1.05}.art{font-size:28px;color:#cfc5b2;margin-top:6px}
+.bar{height:8px;background:#e9dfcc26;margin-top:44px}.bar i{display:block;width:42%;height:100%;background:#c98f2e}
+.time{display:flex;justify-content:space-between;font-size:22px;color:#cfc5b2;margin-top:8px;font-variant-numeric:tabular-nums}
+.ctl{display:flex;gap:6px;margin-top:20px}.ctl span,.ctl b{width:80px;height:66px;display:grid;place-items:center;font-size:26px;background:#2a2723}.ctl b{background:#c98f2e;color:#1c1a17;border-radius:0 0 28px 0}
+.rail{position:absolute;left:1106px;top:0;width:66px;display:flex;flex-direction:column;background:#1c1a17;box-shadow:0 12px 24px #0005;border-radius:0 0 26px 0;overflow:hidden}
+.rail i{width:66px;height:62px;display:grid;place-items:center;font-style:normal;font-size:24px;color:#cfc5b2}.rail i.on{background:#8c3a24;color:#e9dfcc}
+.keby{position:absolute;left:1190px;top:170px}
+.set{position:absolute;left:220px;top:420px;width:1000px;height:450px;background:#e9dfcc;color:#1c1a17;display:grid;grid-template-columns:230px 1fr;overflow:hidden;box-shadow:0 18px 40px #0006;border-radius:0 0 32px 0}
+.side{background:#1c1a17;color:#e9dfcc;display:flex;flex-direction:column;font-size:24px}.side span,.side b{padding:12px 24px;font-weight:400}.side b{background:#8c3a24;font-weight:600}
+.main{padding:28px 40px}.main h2{font-size:42px;font-weight:600;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-top:2px solid #1c1a1722;font-size:25px}
+.sw{width:58px;height:30px;background:#2f6b5e;position:relative;border-radius:0 15px 15px 0}.sw:after{content:"";position:absolute;right:4px;top:4px;width:22px;height:22px;border-radius:0 11px 11px 0;background:#e9dfcc}
+.seg{display:flex;font-size:24px}.seg span{padding:4px 22px;background:#1c1a1714}.seg b{padding:4px 22px;font-weight:600;background:#c98f2e}
+</style></head><body>
+<section class="panel"><div class="tiles" style="--bg:#1c1a17">
+<div class="t q3" style="--fg:#8c3a24"></div><div class="t q4" style="--fg:#c98f2e"></div><div class="t q3" style="--fg:#2f6b5e"></div><div class="t q4" style="--fg:#8c3a24"></div>
+<div class="t q2" style="--fg:#c98f2e"></div><div class="cover">S7</div><div class="t q1" style="--fg:#c98f2e"></div>
+<div class="t q3" style="--fg:#2f6b5e"></div><div class="t q4" style="--fg:#8c3a24"></div>
+<div class="t q2" style="--fg:#8c3a24"></div><div class="t q1" style="--fg:#2f6b5e"></div><div class="t q2" style="--fg:#c98f2e"></div><div class="t q1" style="--fg:#8c3a24"></div>
+</div><div class="info"><h1>Dan…</h1><div class="art">Sheila on 7</div><div class="bar"><i></i></div><div class="time"><span>1:32</span><span>3:48</span></div><div class="ctl"><span>◂◂</span><b>❙❙</b><span>▸▸</span></div></div></section>
+<nav class="rail"><i class="on">♪</i><i>✦</i><i>◔</i><i>▦</i><i>≡</i><i>⋯</i></nav>
+<svg class="keby" width="210" height="210" viewBox="0 0 100 100" aria-label="Keby dari seperempat lingkaran">
+<path fill="#c98f2e" d="M10 50A40 40 0 0 1 50 10V50z"/><path fill="#8c3a24" d="M50 10A40 40 0 0 1 90 50H50z"/><path fill="#2f6b5e" d="M10 50H50V90A40 40 0 0 1 10 50z"/><path fill="#e9dfcc" d="M50 50H90A40 40 0 0 1 50 90z"/>
+<circle cx="36" cy="38" r="6" fill="#1c1a17"/><circle cx="64" cy="38" r="6" fill="#1c1a17"/><path d="M40 62a10 10 0 0 0 20 0z" fill="#1c1a17"/>
+</svg>
+<section class="set"><div class="side"><b>Tampilan</b><span>Perilaku</span><span>Shortcut</span><span>Musik</span><span>Cuaca</span><span>Clipboard</span><span>Tentang</span></div>
+<div class="main"><h2>Tampilan</h2><div class="row"><span>Versi tampilan</span><div class="seg"><span>V1</span><b>V2</b></div></div><div class="row"><span>Ikut warna lagu</span><div class="sw"></div></div><div class="row"><span>Maskot Keby</span><div class="sw"></div></div></div></section>
+</body></html>

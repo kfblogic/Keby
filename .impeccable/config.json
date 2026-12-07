@@ -1,0 +1,188 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/kuning.html"
+        ],
+        "createdAt": "2026-11-02T14:49:45.390Z",
+        "reason": "agent: decision sketch or prototype for direction choice, not shipping UI"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/v2-preview.html"
+        ],
+        "createdAt": "2026-11-02T14:49:45.852Z",
+        "reason": "agent: decision sketch or prototype for direction choice, not shipping UI"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/v2-preview.html"
+        ],
+        "createdAt": "2026-11-02T14:49:46.412Z",
+        "reason": "agent: decision sketch or prototype for direction choice, not shipping UI"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/jalur.html"
+        ],
+        "createdAt": "2026-11-02T14:49:53.764Z",
+        "reason": "agent: decision sketch for direction choice, not shipping UI"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/metro.html"
+        ],
+        "createdAt": "2026-11-02T14:49:54.216Z",
+        "reason": "agent: decision sketch for direction choice, not shipping UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/jalur.html"
+        ],
+        "createdAt": "2026-11-02T15:16:55.337Z",
+        "reason": "agent: spent decision sketch or prototype, not shipping UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/metro.html"
+        ],
+        "createdAt": "2026-11-02T15:16:55.730Z",
+        "reason": "agent: spent decision sketch or prototype, not shipping UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/pulau.html"
+        ],
+        "createdAt": "2026-11-02T15:16:56.107Z",
+        "reason": "agent: spent decision sketch or prototype, not shipping UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/canon.html"
+        ],
+        "createdAt": "2026-11-02T15:16:56.476Z",
+        "reason": "agent: spent decision sketch or prototype, not shipping UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/sarung.html"
+        ],
+        "createdAt": "2026-11-02T15:16:56.849Z",
+        "reason": "agent: spent decision sketch or prototype, not shipping UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/tegel.html"
+        ],
+        "createdAt": "2026-11-02T15:16:57.238Z",
+        "reason": "agent: spent decision sketch or prototype, not shipping UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/katalog.html"
+        ],
+        "createdAt": "2026-11-02T15:16:57.610Z",
+        "reason": "agent: spent decision sketch or prototype, not shipping UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/kuning.html"
+        ],
+        "createdAt": "2026-11-02T15:16:57.994Z",
+        "reason": "agent: spent decision sketch or prototype, not shipping UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/kelir.html"
+        ],
+        "createdAt": "2026-11-02T15:16:58.374Z",
+        "reason": "agent: spent decision sketch or prototype, not shipping UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/v2-preview.html"
+        ],
+        "createdAt": "2026-11-02T15:16:58.759Z",
+        "reason": "agent: spent decision sketch or prototype, not shipping UI"
+      },
+      {
+        "rule": "bounce-easing",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/v2-preview.html"
+        ],
+        "createdAt": "2026-11-02T15:17:04.501Z",
+        "reason": "agent: spent prototype for direction choice, not shipping UI"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/v2-preview.html"
+        ],
+        "createdAt": "2026-11-02T15:17:04.847Z",
+        "reason": "agent: spent prototype for direction choice, not shipping UI"
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/v2-preview.html"
+        ],
+        "createdAt": "2026-11-02T15:17:05.219Z",
+        "reason": "agent: spent prototype for direction choice, not shipping UI"
+      },
+      {
+        "rule": "design-system-radius",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/v2-preview.html"
+        ],
+        "createdAt": "2026-11-02T15:17:05.601Z",
+        "reason": "agent: spent prototype for direction choice, not shipping UI"
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/v2-preview.html"
+        ],
+        "createdAt": "2026-11-02T15:17:05.983Z",
+        "reason": "agent: spent prototype for direction choice, not shipping UI"
+      }
+    ]
+  }
+}

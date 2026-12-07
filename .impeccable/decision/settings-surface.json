@@ -1,0 +1,78 @@
+{
+  "title": "Keby Island — Settings layout",
+  "question": "Three layouts for the Settings window, all in the island's own black-and-emerald world. Pick the composition to build, steer, or re-roll.",
+  "options": [
+    {
+      "id": "live-stage",
+      "kind": "assigned",
+      "label": "Live Stage",
+      "kicker": "THE ROLL",
+      "thesis": "A strip of your real screen edge sits on top, and every control below reshapes the island on it as you drag.",
+      "palette": ["#0b0b0c", "#161618", "#000000", "#f4f4f5", "#3ddc97"],
+      "materials": ["Mica-dark ground", "black pill", "monospace readouts"],
+      "viewport": "Top third: screen-edge strip with the island at true scale and a W·H·R·α readout. Below: tabs Island · Behavior · Shortcuts · Integrations · About, then grouped setting rows with native controls on the right.",
+      "risk": "The stage eats vertical space; small windows need it to collapse to a thin strip on scroll.",
+      "raised": [
+        { "from": "challenger-specimen", "raise": "Sliders drive the island continuously with a live coordinate readout, like an axis slider morphing a specimen." },
+        { "from": "challenger-gate-board", "raise": "A changed value holds an emerald mark until you leave the tab, so you can see what you touched." }
+      ],
+      "html": ".impeccable/mocks/decision/live-stage.html",
+      "htmlFrame": "960x640"
+    },
+    {
+      "id": "bezel-nav",
+      "kind": "dealt",
+      "label": "Bezel Nav",
+      "thesis": "The Settings window wears its own island at the top edge, and that island is the navigation.",
+      "palette": ["#0b0b0c", "#161618", "#000000", "#f4f4f5", "#3ddc97"],
+      "materials": ["Mica-dark ground", "black pill", "ear fillets"],
+      "viewport": "A black pill grows out of the window's top edge holding the section tabs; one calm column of setting rows below, the preview appears inline inside the Island section.",
+      "risk": "Pill tabs are less familiar than a Windows nav pane; five sections is the ceiling before it crowds.",
+      "html": ".impeccable/mocks/decision/bezel-nav.html",
+      "htmlFrame": "960x640"
+    },
+    {
+      "id": "stage-inspector",
+      "kind": "dealt",
+      "label": "Stage + Inspector",
+      "thesis": "Shape the island by grabbing it: a large stage on the left with handles, an inspector of exact values on the right.",
+      "palette": ["#0b0b0c", "#161618", "#000000", "#f4f4f5", "#3ddc97"],
+      "materials": ["Mica-dark ground", "black pill", "drag handles"],
+      "viewport": "Left 58%: screen mock with the island and resize handles on its edges. Right 42%: inspector with section tabs and rows; behaviour, shortcuts and integrations live in the inspector tabs.",
+      "risk": "Direct manipulation is the most build work and least useful for non-visual settings like startup or API keys.",
+      "html": ".impeccable/mocks/decision/stage-inspector.html",
+      "htmlFrame": "960x640"
+    },
+    {
+      "id": "challenger-specimen",
+      "kind": "challenger",
+      "catalogId": "variable-font-specimen",
+      "label": "Variable Font Specimen",
+      "verdict": "declined",
+      "thesis": "One slider morphs a whole specimen live under your finger.",
+      "palette": ["#f7f7f5", "#111111", "#ff4d2e"],
+      "materials": ["paper white", "giant display glyph"],
+      "viewport": "A giant letter with axis sliders beneath and a monospace readout.",
+      "case": "As a world it replaces the island's black identity with paper white; loses on product clarity.",
+      "kept": "Live slider-to-object morph with a coordinate readout.",
+      "risk": "Turns Settings into a type-foundry page."
+    },
+    {
+      "id": "challenger-gate-board",
+      "kind": "challenger",
+      "catalogId": "vernacular-ephemera-boarding-pass-and-gate-board",
+      "label": "Boarding Pass & Gate Board",
+      "verdict": "declined",
+      "thesis": "Changes hold their alert colour until noticed.",
+      "palette": ["#111111", "#f2f2f2", "#ffb000"],
+      "materials": ["segmented pass", "flip board"],
+      "viewport": "A segmented pass beside a live departure board.",
+      "case": "Settings is not a ranking; the travel costume would obscure the task.",
+      "kept": "A touched value stays marked until you move on.",
+      "risk": "Reads as a travel app."
+    }
+  ],
+  "reroll": true,
+  "buildPath": { "value": "code" },
+  "steer": true
+}

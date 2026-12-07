@@ -1,0 +1,80 @@
+//! Keby Island, native UI. Replaces the Tauri/WebView app feature by feature (docs/superpowers/specs).
+
+use std::sync::{Arc, RwLock};
+
+mod autostart;
+mod clock;
+mod db;
+mod foreground;
+mod hotkey;
+mod http;
+mod instance;
+mod island;
+mod layout;
+mod logger;
+mod lyrics;
+mod media;
+mod mode;
+mod mood;
+mod music;
+mod palette;
+mod paths;
+mod recorder;
+#[cfg(test)]
+mod render;
+mod settings;
+mod settings_window;
+mod strings;
+mod tray;
+mod watch;
+mod win;
+
+slint::include_modules!();
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    logger::init();
+    // A second launch tells the running one to come forward, then exits.
+    if !instance::first(tray::activate) {
+        log::info!("Keby is already running; told it to come forward");
+        return Ok(());
+    }
+    slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select()?;
+
+    // The shared `keby.db`; without it (or a readable row) everything runs on the defaults.
+    let db = match db::Db::open(&paths::data_dir().join("keby.db")) {
+        Ok(db) => Some(Arc::new(db)),
+        Err(e) => {
+            log::warn!("couldn't open keby.db, using default settings: {e}");
+            None
+        }
+    };
+    let settings = db.as_deref().map(settings::load).unwrap_or_default();
+
+    let ui = IslandWindow::new()?;
+    let win = layout::window_size();
+    ui.set_win_width(win.width as f32);
+    ui.set_win_height(win.height as f32);
+
+    // The watcher places the window once Slint has created it (only after the loop runs), then
+    // keeps it in place and click-through. Settings changes reach it through `placement`.
+    let placement: watch::SharedPlacement = Arc::new(RwLock::new(watch::Placement {
+        monitor: settings.monitor.clone(),
+        offset: settings.position_offset,
+        scale: settings.scale.factor(),
+    }));
+    let (language, shortcut) = (settings.language, settings.shortcut.clone());
+    let pill = island::Island::install(&ui, settings, db.clone());
+    watch::start(&ui, pill, placement.clone());
+    settings_window::init(db, placement);
+    tray::install(language)?;
+    hotkey::start(vec![(shortcut, island::toggle_island)]);
+    island::Island::with(|i| i.start_media());
+    log::info!("Keby Island (native) started");
+
+    ui.show()?;
+    slint::run_event_loop()?;
+    // A change made in the last 0.3 s before quitting is still kept.
+    settings_window::flush();
+    tray::remove();
+    Ok(())
+}

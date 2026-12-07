@@ -1,0 +1,676 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-02T15:15:55.047Z",
+  "title": "Design System: Keby Island",
+  "extensions": {
+    "colorMeta": {
+      "tint-default": {
+        "role": "primary",
+        "displayName": "The Lamp Tint",
+        "canonical": "#717df4",
+        "note": "Runtime --tint, shown at the Aurora default.",
+        "tonalRamp": [
+          "oklch(15% 0.176 275.9)",
+          "oklch(26% 0.176 275.9)",
+          "oklch(37% 0.176 275.9)",
+          "oklch(48% 0.176 275.9)",
+          "oklch(59% 0.176 275.9)",
+          "oklch(70% 0.176 275.9)",
+          "oklch(82% 0.176 275.9)",
+          "oklch(95% 0.176 275.9)"
+        ]
+      },
+      "tint-default-on-cream": {
+        "role": "primary",
+        "displayName": "Lamp Tint on Cream",
+        "canonical": "#3e4586",
+        "tonalRamp": [
+          "oklch(15% 0.107 276.1)",
+          "oklch(26% 0.107 276.1)",
+          "oklch(37% 0.107 276.1)",
+          "oklch(48% 0.107 276.1)",
+          "oklch(59% 0.107 276.1)",
+          "oklch(70% 0.107 276.1)",
+          "oklch(82% 0.107 276.1)",
+          "oklch(95% 0.107 276.1)"
+        ]
+      },
+      "tint-wash": {
+        "role": "primary",
+        "displayName": "Tint Wash",
+        "canonical": "rgb(113 125 244 / 0.22)",
+        "note": "22% of the runtime tint, for current rail and nav items."
+      },
+      "lamp-amber": {
+        "role": "primary",
+        "displayName": "Lamp Amber",
+        "canonical": "#ffb347",
+        "tonalRamp": [
+          "oklch(15% 0.149 72.1)",
+          "oklch(26% 0.149 72.1)",
+          "oklch(37% 0.149 72.1)",
+          "oklch(48% 0.149 72.1)",
+          "oklch(59% 0.149 72.1)",
+          "oklch(70% 0.149 72.1)",
+          "oklch(82% 0.149 72.1)",
+          "oklch(95% 0.149 72.1)"
+        ]
+      },
+      "plum-room": {
+        "role": "neutral",
+        "displayName": "Plum Room",
+        "canonical": "#16111d",
+        "tonalRamp": [
+          "oklch(15% 0.025 303.2)",
+          "oklch(26% 0.025 303.2)",
+          "oklch(37% 0.025 303.2)",
+          "oklch(48% 0.025 303.2)",
+          "oklch(59% 0.025 303.2)",
+          "oklch(70% 0.025 303.2)",
+          "oklch(82% 0.025 303.2)",
+          "oklch(95% 0.025 303.2)"
+        ]
+      },
+      "plum-room-song": {
+        "role": "neutral",
+        "displayName": "Song Plum",
+        "canonical": "#120e18",
+        "tonalRamp": [
+          "oklch(15% 0.021 302.6)",
+          "oklch(26% 0.021 302.6)",
+          "oklch(37% 0.021 302.6)",
+          "oklch(48% 0.021 302.6)",
+          "oklch(59% 0.021 302.6)",
+          "oklch(70% 0.021 302.6)",
+          "oklch(82% 0.021 302.6)",
+          "oklch(95% 0.021 302.6)"
+        ]
+      },
+      "midnight-room": {
+        "role": "neutral",
+        "displayName": "Midnight Room",
+        "canonical": "#0b0a0d",
+        "tonalRamp": [
+          "oklch(15% 0.007 300.7)",
+          "oklch(26% 0.007 300.7)",
+          "oklch(37% 0.007 300.7)",
+          "oklch(48% 0.007 300.7)",
+          "oklch(59% 0.007 300.7)",
+          "oklch(70% 0.007 300.7)",
+          "oklch(82% 0.007 300.7)",
+          "oklch(95% 0.007 300.7)"
+        ]
+      },
+      "cream-room": {
+        "role": "neutral",
+        "displayName": "Cream Room",
+        "canonical": "#fbf3ea",
+        "tonalRamp": [
+          "oklch(15% 0.015 70.9)",
+          "oklch(26% 0.015 70.9)",
+          "oklch(37% 0.015 70.9)",
+          "oklch(48% 0.015 70.9)",
+          "oklch(59% 0.015 70.9)",
+          "oklch(70% 0.015 70.9)",
+          "oklch(82% 0.015 70.9)",
+          "oklch(95% 0.015 70.9)"
+        ]
+      },
+      "window-sidebar": {
+        "role": "neutral",
+        "displayName": "Window Sidebar",
+        "canonical": "#17121f",
+        "tonalRamp": [
+          "oklch(15% 0.027 301.6)",
+          "oklch(26% 0.027 301.6)",
+          "oklch(37% 0.027 301.6)",
+          "oklch(48% 0.027 301.6)",
+          "oklch(59% 0.027 301.6)",
+          "oklch(70% 0.027 301.6)",
+          "oklch(82% 0.027 301.6)",
+          "oklch(95% 0.027 301.6)"
+        ]
+      },
+      "window-pane": {
+        "role": "neutral",
+        "displayName": "Window Pane",
+        "canonical": "#1c1626",
+        "tonalRamp": [
+          "oklch(15% 0.032 301.0)",
+          "oklch(26% 0.032 301.0)",
+          "oklch(37% 0.032 301.0)",
+          "oklch(48% 0.032 301.0)",
+          "oklch(59% 0.032 301.0)",
+          "oklch(70% 0.032 301.0)",
+          "oklch(82% 0.032 301.0)",
+          "oklch(95% 0.032 301.0)"
+        ]
+      },
+      "ink-on-dark": {
+        "role": "neutral",
+        "displayName": "Plum Ink",
+        "canonical": "#f7eef6",
+        "tonalRamp": [
+          "oklch(15% 0.014 329.1)",
+          "oklch(26% 0.014 329.1)",
+          "oklch(37% 0.014 329.1)",
+          "oklch(48% 0.014 329.1)",
+          "oklch(59% 0.014 329.1)",
+          "oklch(70% 0.014 329.1)",
+          "oklch(82% 0.014 329.1)",
+          "oklch(95% 0.014 329.1)"
+        ]
+      },
+      "ink-on-cream": {
+        "role": "neutral",
+        "displayName": "Cream-Theme Ink",
+        "canonical": "#241a2a",
+        "tonalRamp": [
+          "oklch(15% 0.033 312.4)",
+          "oklch(26% 0.033 312.4)",
+          "oklch(37% 0.033 312.4)",
+          "oklch(48% 0.033 312.4)",
+          "oklch(59% 0.033 312.4)",
+          "oklch(70% 0.033 312.4)",
+          "oklch(82% 0.033 312.4)",
+          "oklch(95% 0.033 312.4)"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#b5a8ba",
+        "tonalRamp": [
+          "oklch(15% 0.029 316.7)",
+          "oklch(26% 0.029 316.7)",
+          "oklch(37% 0.029 316.7)",
+          "oklch(48% 0.029 316.7)",
+          "oklch(59% 0.029 316.7)",
+          "oklch(70% 0.029 316.7)",
+          "oklch(82% 0.029 316.7)",
+          "oklch(95% 0.029 316.7)"
+        ]
+      },
+      "ink-faint": {
+        "role": "neutral",
+        "displayName": "Faint Ink",
+        "canonical": "#94889a",
+        "tonalRamp": [
+          "oklch(15% 0.030 314.6)",
+          "oklch(26% 0.030 314.6)",
+          "oklch(37% 0.030 314.6)",
+          "oklch(48% 0.030 314.6)",
+          "oklch(59% 0.030 314.6)",
+          "oklch(70% 0.030 314.6)",
+          "oklch(82% 0.030 314.6)",
+          "oklch(95% 0.030 314.6)"
+        ]
+      },
+      "on-tint-dark": {
+        "role": "neutral",
+        "displayName": "On-Tint Ink",
+        "canonical": "#1d1020",
+        "tonalRamp": [
+          "oklch(15% 0.037 319.9)",
+          "oklch(26% 0.037 319.9)",
+          "oklch(37% 0.037 319.9)",
+          "oklch(48% 0.037 319.9)",
+          "oklch(59% 0.037 319.9)",
+          "oklch(70% 0.037 319.9)",
+          "oklch(82% 0.037 319.9)",
+          "oklch(95% 0.037 319.9)"
+        ]
+      },
+      "on-tint-cream": {
+        "role": "neutral",
+        "displayName": "On-Tint Ink, Cream",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 89.9)",
+          "oklch(26% 0.000 89.9)",
+          "oklch(37% 0.000 89.9)",
+          "oklch(48% 0.000 89.9)",
+          "oklch(59% 0.000 89.9)",
+          "oklch(70% 0.000 89.9)",
+          "oklch(82% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
+        ]
+      },
+      "card-veil": {
+        "role": "neutral",
+        "displayName": "Card Veil",
+        "canonical": "rgb(255 255 255 / 0.045)"
+      },
+      "field-veil": {
+        "role": "neutral",
+        "displayName": "Field Veil",
+        "canonical": "rgb(255 255 255 / 0.08)"
+      },
+      "button-veil": {
+        "role": "neutral",
+        "displayName": "Button Veil",
+        "canonical": "rgb(255 255 255 / 0.12)"
+      },
+      "keby-ink": {
+        "role": "tertiary",
+        "displayName": "Keby Ink",
+        "canonical": "#2a1830",
+        "tonalRamp": [
+          "oklch(15% 0.051 317.3)",
+          "oklch(26% 0.051 317.3)",
+          "oklch(37% 0.051 317.3)",
+          "oklch(48% 0.051 317.3)",
+          "oklch(59% 0.051 317.3)",
+          "oklch(70% 0.051 317.3)",
+          "oklch(82% 0.051 317.3)",
+          "oklch(95% 0.051 317.3)"
+        ]
+      },
+      "keby-cheek": {
+        "role": "tertiary",
+        "displayName": "Keby Cheek",
+        "canonical": "#ff8fb1",
+        "tonalRamp": [
+          "oklch(15% 0.139 1.4)",
+          "oklch(26% 0.139 1.4)",
+          "oklch(37% 0.139 1.4)",
+          "oklch(48% 0.139 1.4)",
+          "oklch(59% 0.139 1.4)",
+          "oklch(70% 0.139 1.4)",
+          "oklch(82% 0.139 1.4)",
+          "oklch(95% 0.139 1.4)"
+        ]
+      },
+      "keby-heart": {
+        "role": "tertiary",
+        "displayName": "Keby Heart",
+        "canonical": "#ff4f86",
+        "tonalRamp": [
+          "oklch(15% 0.214 5.9)",
+          "oklch(26% 0.214 5.9)",
+          "oklch(37% 0.214 5.9)",
+          "oklch(48% 0.214 5.9)",
+          "oklch(59% 0.214 5.9)",
+          "oklch(70% 0.214 5.9)",
+          "oklch(82% 0.214 5.9)",
+          "oklch(95% 0.214 5.9)"
+        ]
+      },
+      "keby-tongue": {
+        "role": "tertiary",
+        "displayName": "Keby Tongue",
+        "canonical": "#ff6f96",
+        "tonalRamp": [
+          "oklch(15% 0.178 5.7)",
+          "oklch(26% 0.178 5.7)",
+          "oklch(37% 0.178 5.7)",
+          "oklch(48% 0.178 5.7)",
+          "oklch(59% 0.178 5.7)",
+          "oklch(70% 0.178 5.7)",
+          "oklch(82% 0.178 5.7)",
+          "oklch(95% 0.178 5.7)"
+        ]
+      },
+      "error-island": {
+        "role": "error",
+        "displayName": "Island Error",
+        "canonical": "oklch(70.4% 0.191 22.216)",
+        "tonalRamp": [
+          "oklch(15% 0.191 22.2)",
+          "oklch(26% 0.191 22.2)",
+          "oklch(37% 0.191 22.2)",
+          "oklch(48% 0.191 22.2)",
+          "oklch(59% 0.191 22.2)",
+          "oklch(70% 0.191 22.2)",
+          "oklch(82% 0.191 22.2)",
+          "oklch(95% 0.191 22.2)"
+        ]
+      },
+      "error-window": {
+        "role": "error",
+        "displayName": "Window Error",
+        "canonical": "#ff6961",
+        "tonalRamp": [
+          "oklch(15% 0.185 25.9)",
+          "oklch(26% 0.185 25.9)",
+          "oklch(37% 0.185 25.9)",
+          "oklch(48% 0.185 25.9)",
+          "oklch(59% 0.185 25.9)",
+          "oklch(70% 0.185 25.9)",
+          "oklch(82% 0.185 25.9)",
+          "oklch(95% 0.185 25.9)"
+        ]
+      },
+      "light-close": {
+        "role": "window-control",
+        "displayName": "Traffic Light Close",
+        "canonical": "#ff5f57",
+        "tonalRamp": [
+          "oklch(15% 0.196 26.4)",
+          "oklch(26% 0.196 26.4)",
+          "oklch(37% 0.196 26.4)",
+          "oklch(48% 0.196 26.4)",
+          "oklch(59% 0.196 26.4)",
+          "oklch(70% 0.196 26.4)",
+          "oklch(82% 0.196 26.4)",
+          "oklch(95% 0.196 26.4)"
+        ]
+      },
+      "light-minimize": {
+        "role": "window-control",
+        "displayName": "Traffic Light Minimise",
+        "canonical": "#febc2e",
+        "tonalRamp": [
+          "oklch(15% 0.161 80.9)",
+          "oklch(26% 0.161 80.9)",
+          "oklch(37% 0.161 80.9)",
+          "oklch(48% 0.161 80.9)",
+          "oklch(59% 0.161 80.9)",
+          "oklch(70% 0.161 80.9)",
+          "oklch(82% 0.161 80.9)",
+          "oklch(95% 0.161 80.9)"
+        ]
+      },
+      "light-maximize": {
+        "role": "window-control",
+        "displayName": "Traffic Light Maximise",
+        "canonical": "#28c840",
+        "tonalRamp": [
+          "oklch(15% 0.217 144.7)",
+          "oklch(26% 0.217 144.7)",
+          "oklch(37% 0.217 144.7)",
+          "oklch(48% 0.217 144.7)",
+          "oklch(59% 0.217 144.7)",
+          "oklch(70% 0.217 144.7)",
+          "oklch(82% 0.217 144.7)",
+          "oklch(95% 0.217 144.7)"
+        ]
+      },
+      "light-unfocused": {
+        "role": "window-control",
+        "displayName": "Traffic Light Unfocused",
+        "canonical": "#4a4a4e",
+        "tonalRamp": [
+          "oklch(15% 0.007 286.1)",
+          "oklch(26% 0.007 286.1)",
+          "oklch(37% 0.007 286.1)",
+          "oklch(48% 0.007 286.1)",
+          "oklch(59% 0.007 286.1)",
+          "oklch(70% 0.007 286.1)",
+          "oklch(82% 0.007 286.1)",
+          "oklch(95% 0.007 286.1)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The one big glanceable number, the Weather temperature. The source asks for 600, which renders from the 700 file."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Settings pane title."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Song title, scaling with the panel."
+      },
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "The Keby name beside the Settings window lights."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Rows, list items and Settings text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Card section titles; navigation group labels at 11px."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Secondary lines such as the artist in the compact pill and clipboard ages."
+      },
+      "readout": {
+        "displayName": "Readout",
+        "purpose": "Numeric values in Settings, such as the preview readout and shortcut keycaps."
+      }
+    },
+    "shadows": [
+      {
+        "name": "island-lift",
+        "value": "drop-shadow(0 12px 24px rgb(0 0 0 / 0.45))",
+        "purpose": "Filter under the whole island shape, top edge flush."
+      },
+      {
+        "name": "lower-rim",
+        "value": "inset 0 -1px 0 rgb(255 255 255 / 0.07)",
+        "purpose": "The faint lit bottom edge of the panel."
+      },
+      {
+        "name": "lamp-glow",
+        "value": "drop-shadow(0 0 7px rgb(var(--tint) / 0.75))",
+        "purpose": "Filter around Keby's body, always."
+      },
+      {
+        "name": "moulded-play",
+        "value": "0 6px 16px rgb(var(--tint) / 0.42), inset 0 2px 2px rgb(255 255 255 / 0.45), inset 0 -3px 5px rgb(0 0 0 / 0.18)",
+        "purpose": "The play button, a lit silicone control."
+      },
+      {
+        "name": "moulded-action",
+        "value": "inset 0 1px 1px rgb(255 255 255 / 0.35)",
+        "purpose": "Solid tint actions and selected segments."
+      },
+      {
+        "name": "cover-glow",
+        "value": "blur(16px) on rgb(var(--tint) / 0.4)",
+        "purpose": "The light behind the album cover."
+      }
+    ],
+    "motion": [
+      {
+        "name": "spring",
+        "value": "cubic-bezier(0.3, 1.25, 0.5, 1)",
+        "purpose": "Island open and close, rail entrance (320ms), Keby's hop."
+      },
+      {
+        "name": "press",
+        "value": "cubic-bezier(0.3, 1.7, 0.5, 1)",
+        "purpose": "Controls springing back (240ms) and the switch thumb (300ms)."
+      },
+      {
+        "name": "squash",
+        "value": "scale(0.92, 0.86) in 70ms",
+        "purpose": "Every button while pressed."
+      },
+      {
+        "name": "breathe",
+        "value": "3.6s ease-in-out infinite",
+        "purpose": "The pool of light on the dark theme (down to 68%) and Keby's bob."
+      },
+      {
+        "name": "glance",
+        "value": "140ms ease-out",
+        "purpose": "Keby's eyes following the cursor."
+      },
+      {
+        "name": "blink",
+        "value": "4.4s infinite",
+        "purpose": "Keby's blink."
+      }
+    ],
+    "breakpoints": [],
+    "layout": {
+      "islandCompact": "280x44 at 100%",
+      "islandExpanded": "460x230 at 100%",
+      "settingsSidebar": "232px",
+      "settingsColumnMax": "640px",
+      "containerQueries": "Island content sizes through container units rather than viewport breakpoints."
+    },
+    "looks": {
+      "current": {
+        "name": "V2",
+        "scope": "[data-ui=\"v2\"]",
+        "source": "src/v2/"
+      },
+      "legacy": {
+        "name": "V1",
+        "status": "Kept as a user-selectable legacy look; not changed by V2 work.",
+        "source": "unscoped rules in src/styles.css and src/settings/settings.css"
+      }
+    }
+  },
+  "components": [
+    {
+      "name": "Keby the Night-Light",
+      "kind": "custom",
+      "refersTo": "keby-lamp",
+      "description": "The signature lamp, lit from inside. Its light is the room's only pool, and its eyes follow the cursor.",
+      "html": "<span class=\"ds-room\"><svg class=\"ds-lamp\" width=\"64\" height=\"64\" viewBox=\"8 3 48 56\" overflow=\"visible\" aria-hidden=\"true\"><defs><radialGradient id=\"ds-lit\" cx=\"50%\" cy=\"60%\" r=\"62%\"><stop offset=\"0\" stop-color=\"#fff\"/><stop offset=\".38\" stop-color=\"#b8bef9\"/><stop offset=\"1\" stop-color=\"#717df4\"/></radialGradient></defs><g class=\"ds-lamp-body\"><path d=\"M12 34C12 26 14 21 17 18C14 13 16 7 21 7C25 7 27 10 28 13C30.5 12.4 33.5 12.4 36 13C37 10 39 7 43 7C48 7 50 13 47 18C50 21 52 26 52 34C52 47 44 56 32 56C20 56 12 47 12 34Z\" fill=\"url(#ds-lit)\"/><path d=\"M19 15c1-3 4-4 6-3M41 13c2 0 4 1 5 3\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\" opacity=\".7\"/><g fill=\"#ff8fb1\" opacity=\".75\"><ellipse cx=\"19.5\" cy=\"40\" rx=\"3.6\" ry=\"2.3\"/><ellipse cx=\"44.500\" cy=\"40\" rx=\"3.6\" ry=\"2.3\"/></g><rect x=\"21.500\" y=\"26\" width=\"7\" height=\"12\" rx=\"3.5\" fill=\"#2a1830\"/><circle cx=\"26.4\" cy=\"29\" r=\"1.2\" fill=\"#fff\"/><rect x=\"35.500\" y=\"26\" width=\"7\" height=\"12\" rx=\"3.5\" fill=\"#2a1830\"/><circle cx=\"40.4\" cy=\"29\" r=\"1.2\" fill=\"#fff\"/><path d=\"M29 42q3 2.4 6 0\" fill=\"none\" stroke=\"#2a1830\" stroke-width=\"2.2\" stroke-linecap=\"round\"/></g></svg></span>",
+      "css": ".ds-room { display: inline-grid; place-items: center; width: 200px; height: 130px; border-radius: 24px; background: radial-gradient(240px 200px at 50% 45%, rgb(113 125 244 / 0.34), transparent 72%), #16111d; } .ds-lamp { filter: drop-shadow(0 0 7px rgb(113 125 244 / 0.75)); } .ds-lamp-body { transform-origin: 50% 90%; animation: ds-bob 3.6s ease-in-out infinite; } @keyframes ds-bob { 50% { transform: scale(1.025, 0.975); } } @media (prefers-reduced-motion: reduce) { .ds-lamp-body { animation: none; } }"
+    },
+    {
+      "name": "Play Button",
+      "kind": "button",
+      "refersTo": "button-play",
+      "description": "The one large solid tint control on the Music panel, moulded like lit silicone.",
+      "html": "<button class=\"ds-play\" type=\"button\" aria-label=\"Pause\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"currentColor\" aria-hidden=\"true\"><rect x=\"6\" y=\"5\" width=\"4\" height=\"14\" rx=\"1\"/><rect x=\"14\" y=\"5\" width=\"4\" height=\"14\" rx=\"1\"/></svg></button>",
+      "css": ".ds-play { display: grid; place-items: center; width: 46px; height: 46px; border: 0; border-radius: 50%; color: #1d1020; background: rgb(var(--tint, 113 125 244)); box-shadow: 0 6px 16px rgb(var(--tint, 113 125 244) / 0.42), inset 0 2px 2px rgb(255 255 255 / 0.45), inset 0 -3px 5px rgb(0 0 0 / 0.18); cursor: pointer; transition: transform 240ms cubic-bezier(0.3, 1.7, 0.5, 1); } .ds-play:active { transform: scale(0.92, 0.86); transition-duration: 70ms; } .ds-play:focus-visible { outline: 2px solid rgb(var(--tint, 113 125 244)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Solid Action",
+      "kind": "button",
+      "refersTo": "button-action",
+      "description": "A pressable action in the island: solid tint, because tint means you can press this.",
+      "html": "<button class=\"ds-action\" type=\"button\">Turn on</button>",
+      "css": ".ds-action { font-family: \"Keby Rounded\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; padding: 4px 12px; border: 0; border-radius: 999px; font-size: 12px; font-weight: 700; color: #1d1020; background: rgb(var(--tint, 113 125 244)); box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.35); cursor: pointer; transition: transform 240ms cubic-bezier(0.3, 1.7, 0.5, 1); } .ds-action:hover { transform: scale(1.04); } .ds-action:active { transform: scale(0.92, 0.86); transition-duration: 70ms; } .ds-action:focus-visible { outline: 2px solid rgb(var(--tint, 113 125 244)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Window Button",
+      "kind": "button",
+      "refersTo": "button-window",
+      "description": "A neutral Settings action on the field veil.",
+      "html": "<button class=\"ds-btn\" type=\"button\">Open folder</button>",
+      "css": ".ds-btn { font-family: \"Keby Rounded\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; height: 30px; padding: 0 14px; border: 0; border-radius: 15px; font-size: 13px; color: #f7eef6; background: rgb(255 255 255 / 0.12); cursor: pointer; transition: transform 240ms cubic-bezier(0.3, 1.7, 0.5, 1), background-color 160ms; } .ds-btn:hover { background: rgb(255 255 255 / 0.17); } .ds-btn:active { transform: scale(0.92, 0.86); transition-duration: 70ms; } .ds-btn:focus-visible { outline: 2px solid rgb(var(--tint, 113 125 244)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "A Settings field: veil fill, no border, tint outline and caret on focus.",
+      "html": "<input class=\"ds-field\" type=\"text\" placeholder=\"Search city\" aria-label=\"City\" />",
+      "css": ".ds-field { font-family: \"Keby Rounded\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; width: 240px; height: 32px; padding: 0 10px; border: 1px solid transparent; border-radius: 12px; font-size: 13px; color: #f7eef6; background: rgb(255 255 255 / 0.08); caret-color: rgb(var(--tint, 113 125 244)); } .ds-field::placeholder { color: #94889a; } .ds-field:focus { outline: 2px solid rgb(var(--tint, 113 125 244)); border-color: transparent; }"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "chip",
+      "refersTo": "segmented-selected",
+      "description": "A soft track holding rounded segments, with the selected one in solid tint. It carries the V1/V2 switch.",
+      "html": "<div class=\"ds-seg\" role=\"radiogroup\" aria-label=\"Look version\"><button type=\"button\" role=\"radio\" aria-checked=\"false\">V1</button><button type=\"button\" role=\"radio\" aria-checked=\"true\">V2</button></div>",
+      "css": ".ds-seg { font-family: \"Keby Rounded\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; display: inline-flex; padding: 3px; border-radius: 13px; background: rgb(255 255 255 / 0.08); } .ds-seg button { font-family: \"Keby Rounded\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; min-width: 44px; height: 26px; padding: 0 10px; border: 0; border-radius: 10px; font-size: 12px; color: #b5a8ba; background: none; cursor: pointer; transition: transform 240ms cubic-bezier(0.3, 1.7, 0.5, 1), background-color 160ms, color 160ms; } .ds-seg button:hover { color: #f7eef6; } .ds-seg button:active { transform: scale(0.92, 0.86); transition-duration: 70ms; } .ds-seg button:focus-visible { outline: 2px solid rgb(var(--tint, 113 125 244)); outline-offset: 2px; } .ds-seg button[aria-checked=\"true\"] { color: #1d1020; font-weight: 700; background: rgb(var(--tint, 113 125 244)); box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.35); }"
+    },
+    {
+      "name": "Switch",
+      "kind": "input",
+      "refersTo": "switch",
+      "description": "A rubbery switch whose white thumb springs across, tint when on.",
+      "html": "<button class=\"ds-switch\" type=\"button\" role=\"switch\" aria-checked=\"true\" aria-label=\"Enabled\"></button>",
+      "css": ".ds-switch { position: relative; width: 44px; height: 26px; border: 0; border-radius: 13px; background: rgb(var(--tint, 113 125 244)); cursor: pointer; } .ds-switch::after { content: \"\"; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.4); transition: transform 300ms cubic-bezier(0.3, 1.7, 0.5, 1); } .ds-switch[aria-checked=\"true\"]::after { transform: translateX(18px); } .ds-switch[aria-checked=\"false\"] { background: rgb(255 255 255 / 0.16); } .ds-switch:focus-visible { outline: 2px solid rgb(var(--tint, 113 125 244)); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { .ds-switch::after { transition: none; } }"
+    },
+    {
+      "name": "Rail",
+      "kind": "nav",
+      "refersTo": "rail",
+      "description": "The satellite capsule beside the panel. Items hold their order and position on every tab.",
+      "html": "<nav class=\"ds-rail\" aria-label=\"Panels\"><button type=\"button\" class=\"ds-rail-item ds-rail-active\" aria-label=\"Music\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 18V5l12-2v13\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/><circle cx=\"18\" cy=\"16\" r=\"3\"/></svg></button><button type=\"button\" class=\"ds-rail-item\" aria-label=\"Calendar\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"3\"/><path d=\"M16 2v4M8 2v4M3 10h18\"/></svg></button><button type=\"button\" class=\"ds-rail-item\" aria-label=\"Notifications\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9\"/><path d=\"M10.300 21a1.940 1.940 0 0 0 3.400 0\"/></svg></button></nav>",
+      "css": ".ds-rail { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 22px; color: #f7eef6; background: #16111d; filter: drop-shadow(0 8px 18px rgb(0 0 0 / 0.35)); } .ds-rail-item { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; color: inherit; background: none; opacity: 0.6; cursor: pointer; transition: transform 240ms cubic-bezier(0.3, 1.7, 0.5, 1), opacity 140ms, background-color 140ms, color 140ms; } .ds-rail-item:hover { opacity: 1; transform: scale(1.1); } .ds-rail-item:focus-visible { opacity: 1; outline: 2px solid currentColor; outline-offset: 1px; } .ds-rail-active { opacity: 1; color: rgb(var(--tint, 113 125 244)); background: rgb(var(--tint, 113 125 244) / 0.22); }"
+    },
+    {
+      "name": "Settings Nav Item",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "A sidebar row: monochrome icon, soft hover nudge, tint wash for the current page.",
+      "html": "<div class=\"ds-nav\"><button type=\"button\" class=\"ds-nav-item\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/></svg>Appearance</button><button type=\"button\" class=\"ds-nav-item\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 12h16M12 4v16\"/></svg>Behaviour</button></div>",
+      "css": ".ds-nav { font-family: \"Keby Rounded\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; display: flex; flex-direction: column; gap: 2px; width: 210px; padding: 8px; background: #17121f; } .ds-nav-item { font-family: \"Keby Rounded\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; display: flex; align-items: center; gap: 9px; width: 100%; height: 34px; padding: 0 8px; border: 0; border-radius: 14px; font-size: 13px; text-align: left; color: #f7eef6; background: none; cursor: pointer; transition: transform 240ms cubic-bezier(0.3, 1.7, 0.5, 1), background-color 160ms; } .ds-nav-item:hover { transform: translateX(2px); background: rgb(255 255 255 / 0.06); } .ds-nav-item:focus-visible { outline: 2px solid rgb(var(--tint, 113 125 244)); outline-offset: 2px; } .ds-nav-item[aria-current=\"page\"], .ds-nav-item[aria-current=\"page\"]:hover { font-weight: 700; background: rgb(var(--tint, 113 125 244) / 0.22); } .ds-nav-item[aria-current=\"page\"] svg { color: rgb(var(--tint, 113 125 244)); }"
+    },
+    {
+      "name": "Settings Card with Window Lights",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "The plum window: user-pinned traffic lights above a borderless veil card with hairline-separated rows.",
+      "html": "<div class=\"ds-window\"><div class=\"ds-lights\" aria-hidden=\"true\"><i class=\"ds-close\"></i><i class=\"ds-min\"></i><i class=\"ds-max\"></i></div><div class=\"ds-card\"><div class=\"ds-row\"><span>Look version</span><small>Your data and features are the same in both.</small></div><div class=\"ds-row\"><span>Theme</span><small>Dark or light island.</small></div></div></div>",
+      "css": ".ds-window { font-family: \"Keby Rounded\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; width: 340px; padding: 14px; color: #f7eef6; background: #1c1626; } .ds-lights { display: flex; gap: 8px; margin-bottom: 14px; } .ds-lights i { width: 12px; height: 12px; border-radius: 50%; } .ds-close { background: #ff5f57; } .ds-min { background: #febc2e; } .ds-max { background: #28c840; } .ds-card { padding: 0 16px; border-radius: 18px; background: rgb(255 255 255 / 0.045); } .ds-row { display: flex; flex-direction: column; justify-content: center; min-height: 46px; padding: 10px 0; font-size: 13px; line-height: 1.4; } .ds-row + .ds-row { border-top: 1px solid rgb(255 255 255 / 0.08); } .ds-row small { font-size: 12px; color: #b5a8ba; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night-Light in a Dark Room",
+    "overview": "The island is a dark room lit by one small creature. Keby is a silicone night-light that glows from inside, and its light is the colour of the room: everything else stays plum-black, or warm cream in the light theme. At rest Keby sits in the pill, breathing, its eyes following the real cursor. One hover opens the room, one thing per panel, with Keby reacting from its corner.\n\nThe feel is cute and playful, carried by expensive restraint. Type is rounded, corners are generous, controls are rubbery and squash when pressed. Density stays low: forecast days and empty states lose their boxes, and no panel carries an app-name label. Settings is the same room as a window, plum and flat, with the same light pooling behind Keby in the sidebar. The look refuses the coloured gradient pill and the mascot-as-sticker.\n\nTwo looks coexist. V2, everything scoped to `[data-ui=\"v2\"]` with its specifics in `src/v2/`, is the current design direction and is what this document describes. V1, the gradient pill and the macOS-styled Settings in the unscoped rules of `src/styles.css` and `src/settings/settings.css`, is kept as a selectable legacy look. It stays user-selectable, with the same data and features, and V2 work does not change it. New visual rules go inside the V2 scope. V1 rules are the base layer V2 overrides, so they are neither guidance for new work nor something to clean up.",
+    "keyCharacteristics": [
+      "Flat plum-black ground, faintly stained by the song, with one soft pool of light spilling from Keby.",
+      "Tint from the album cover or the chosen preset, used for what is live or actionable.",
+      "Keby Rounded at four weights, always.",
+      "Rubbery controls with an inner highlight that squash on press and spring back.",
+      "Keby's eyes track the cursor across the whole screen, and the mood changes the face.",
+      "Mac traffic lights on the Settings window, pinned by the user."
+    ],
+    "rules": [
+      {
+        "name": "The One Light Rule",
+        "body": "Tint means live or actionable, nothing else. If an interface element takes the tint, it is either happening now or can be pressed.",
+        "section": "colors"
+      },
+      {
+        "name": "The Flat Ground Rule",
+        "body": "The room is one flat colour. `lampGround` returns two equal stops, so the shared two-stop gradient machinery renders flat. Atmosphere comes only from the radial pool of light.",
+        "section": "colors"
+      },
+      {
+        "name": "The Computed Light Rule",
+        "body": "Components read `--tint`, `--lamp` and `--on-tint`. No V2 component stores a hue of its own.",
+        "section": "colors"
+      },
+      {
+        "name": "The Quiet Stays Readable Rule",
+        "body": "Quiet text dims by opacity on ink, and V2 raises the floor: the shared 30, 40, 50 and 60 steps render at 55, 62, 68 and 74% on dark, and 64, 70, 76 and 82% on cream. Quiet never means unreadable.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Time Rule",
+        "body": "Times, temperatures, counts and levels use tabular figures so they don't jitter as they change.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Pool Rule",
+        "body": "The room has one pool of light, a radial spill at 34% of the tint fading out by 72%, and it comes from wherever Keby sits. It breathes over 3.6s between full and 68% strength on the dark theme, and holds still on cream.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Inner Highlight Rule",
+        "body": "A pressable tint surface has an inner top highlight. That is what makes it silicone rather than a flat fill.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do scope every V2 style under `[data-ui=\"v2\"]`, with V2-specific code in `src/v2/`.",
+      "Do treat V1 as a kept, selectable legacy look: leave the unscoped rules in `src/styles.css` and `src/settings/settings.css` as they render today.",
+      "Do keep a V1/V2 switch in the first Settings card, with the same data and features in both looks.",
+      "Do keep Mac traffic lights on the Settings window, as pinned by the user.",
+      "Do read the light from `--tint`, `--lamp` and `--on-tint`, and put a solid tint control's text in on-tint ink.",
+      "Do move the pool of light (`--sx`, `--sy`) whenever Keby moves.",
+      "Do use the spring `cubic-bezier(0.3, 1.25, 0.5, 1)` for opening and the rail, and the press curve `cubic-bezier(0.3, 1.7, 0.5, 1)` for controls and the switch.",
+      "Do put a new mood in Keby's eyes and mouth, keeping the same body at the same scale.",
+      "Do disable V2 animation and transitions under `prefers-reduced-motion` and the Settings animations toggle.",
+      "Do give failures a real red message that says what to do."
+    ],
+    "donts": [
+      "Don't give the island a coloured gradient ground. The room is flat, and its only gradient is the pool of light.",
+      "Don't use Keby as a sticker: it is lit, it reacts, and the room's light comes from it.",
+      "Don't use tint for decoration, categories or emphasis. It means live or actionable.",
+      "Don't add an app-name label or header bar over an island panel.",
+      "Don't move rail items between tabs to make room for Keby. The socket exists so they never shift.",
+      "Don't darken Keby's body for the cream theme. Only `--tint` darkens, and `--lamp` stays lit.",
+      "Don't change V1's appearance as part of V2 work."
+    ]
+  }
+}

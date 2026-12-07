@@ -1,0 +1,350 @@
+// Controls and colours for the Settings window, in the V2 look (src/v2/v2.css, `.settings`).
+
+export global Look {
+    // Keby's light, from the colour preset: the one coloured thing in the room.
+    in-out property <color> accent: #717df4;
+    out property <color> on-accent: #1d1020;
+    out property <color> text: #f7eef6;
+    out property <color> muted: #b5a8ba;
+    out property <color> faint: #94889a;
+    out property <color> danger: #ff6961;
+    out property <color> sidebar: #17121f;
+    out property <color> pane: #1c1626;
+    out property <color> card: #ffffff0b;
+    out property <color> sep: #ffffff14;
+    out property <color> field: #ffffff14;
+}
+
+export struct Swatch {
+    name: string,
+    c1: color,
+    c2: color,
+    selected: bool,
+}
+
+// A settings group: a rounded card holding rows.
+export component Card inherits Rectangle {
+    background: Look.card;
+    border-radius: 18px;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        @children
+    }
+}
+
+// Label and hint on the left, the control on the right.
+export component Row inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> separator: false;
+    // Wrapped text isn't sized from its width inside a layout, so the lines are counted here from
+    // the width the hint would have on one line.
+    property <int> lines: root.hint == "" ? 0 : ceil(measure.preferred-width / max(1px, copy.width));
+    min-height: max(46px, 40px + root.lines * 16px + (root.lines > 0 ? 2px : 0px));
+
+    measure := Text {
+        visible: false;
+        text: root.hint;
+        font-size: 12px;
+    }
+
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        visible: root.separator;
+        background: Look.sep;
+    }
+    HorizontalLayout {
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 14px;
+        copy := VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.label;
+                color: Look.text;
+                font-size: 14px;
+            }
+            if root.hint != "": Text {
+                text: root.hint;
+                color: Look.muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}
+
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    background: Look.field;
+    border-radius: 13px;
+    HorizontalLayout {
+        padding: 3px;
+        for option[i] in root.options: Rectangle {
+            border-radius: 10px;
+            background: i == root.current ? Look.accent : transparent;
+            HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 11px;
+                padding-top: 5px;
+                padding-bottom: 5px;
+                Text {
+                    text: option;
+                    font-size: 12px;
+                    font-weight: i == root.current ? 700 : 400;
+                    color: i == root.current ? Look.on-accent : Look.muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea {
+                clicked => { root.picked(i); }
+            }
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    callback toggled(bool);
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.checked ? Look.accent : #ffffff29;
+    animate background { duration: 160ms; }
+    Rectangle {
+        x: root.checked ? 21px : 3px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: #ffffff;
+        animate x { duration: 200ms; easing: ease-out; }
+    }
+    TouchArea {
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+// Label and value above, a full-width track below.
+export component SliderRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value-text;
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> value;
+    in property <bool> separator: false;
+    out property <bool> pressed: area.pressed;
+    callback changed(float);
+    min-height: 62px;
+
+    property <float> fraction: root.maximum > root.minimum ? max(0, min(1, (root.value - root.minimum) / (root.maximum - root.minimum))) : 0;
+
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        visible: root.separator;
+        background: Look.sep;
+    }
+    VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 10px;
+        spacing: 8px;
+        HorizontalLayout {
+            Text {
+                horizontal-stretch: 1;
+                text: root.label;
+                color: Look.text;
+                font-size: 14px;
+            }
+            Text {
+                text: root.value-text;
+                color: Look.muted;
+                font-size: 12px;
+                horizontal-alignment: right;
+            }
+        }
+        track := Rectangle {
+            height: 20px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 6px;
+                border-radius: 3px;
+                background: #ffffff1f;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width * root.fraction;
+                    border-radius: 3px;
+                    background: Look.accent;
+                }
+            }
+            Rectangle {
+                x: (parent.width - self.width) * root.fraction;
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: #ffffff;
+            }
+            area := TouchArea {
+                // The thumb's width is left out of the travel so the value reaches both ends.
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        root.changed(root.minimum + max(0, min(1, (self.mouse-x - 9px) / (self.width - 18px))) * (root.maximum - root.minimum));
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.changed(root.minimum + max(0, min(1, (self.mouse-x - 9px) / (self.width - 18px))) * (root.maximum - root.minimum));
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PresetTile inherits Rectangle {
+    in property <Swatch> swatch;
+    callback clicked();
+    height: 68px;
+    VerticalLayout {
+        spacing: 5px;
+        Rectangle {
+            height: 44px;
+            border-radius: 12px;
+            background: @linear-gradient(115deg, root.swatch.c1, root.swatch.c2);
+            border-width: root.swatch.selected ? 2px : 1px;
+            border-color: root.swatch.selected ? Look.accent : #ffffff1f;
+        }
+        Text {
+            text: root.swatch.name;
+            font-size: 11px;
+            color: root.swatch.selected ? Look.text : Look.muted;
+            horizontal-alignment: center;
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> danger: false;
+    callback clicked();
+    height: 30px;
+    border-radius: 15px;
+    background: root.danger ? Look.danger : (area.has-hover ? #ffffff26 : Look.field);
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            color: root.danger ? Look.on-accent : Look.text;
+            font-size: 12px;
+            font-weight: root.danger ? 700 : 400;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Click, then press the combination (see recorder.rs for what each key press means).
+export component ShortcutRecorder inherits Rectangle {
+    // The keycaps of the current shortcut; empty when it is off.
+    in property <[string]> keys;
+    in property <string> prompt;
+    in property <string> off-text;
+    // The modifiers held so far, while recording.
+    in property <string> preview;
+    in-out property <bool> recording: false;
+    // text, ctrl, alt, shift, meta: true when the recording is over.
+    callback key-event(string, bool, bool, bool, bool) -> bool;
+    height: 32px;
+    min-width: 130px;
+    border-radius: 12px;
+    background: Look.field;
+    border-width: root.recording ? 2px : 0px;
+    border-color: Look.accent;
+
+    scope := FocusScope {
+        key-pressed(e) => {
+            if (!root.recording) {
+                return reject;
+            }
+            if (root.key-event(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta)) {
+                root.recording = false;
+            }
+            return accept;
+        }
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.recording = false;
+            }
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 4px;
+            alignment: center;
+            if root.recording && root.preview == "": Text {
+                text: root.prompt;
+                color: Look.accent;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            if root.recording && root.preview != "": Text {
+                text: root.preview + "+…";
+                color: Look.text;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            if !root.recording && root.keys.length == 0: Text {
+                text: root.off-text;
+                color: Look.muted;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            if !root.recording: HorizontalLayout {
+                spacing: 4px;
+                for key in root.keys: Rectangle {
+                    background: #ffffff1f;
+                    border-radius: 6px;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-top: 3px;
+                        padding-bottom: 3px;
+                        Text {
+                            text: key;
+                            color: Look.text;
+                            font-size: 12px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    TouchArea {
+        clicked => {
+            root.recording = true;
+            scope.focus();
+        }
+    }
+}

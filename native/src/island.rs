@@ -1,0 +1,543 @@
+//! The island's state (mode, scale, mood, clock, settings) and how it reaches the Slint window.
+//!
+//! One `Island` lives on the UI thread; the watcher thread reaches it through `with`, and reads
+//! the pill's hit area from the shared atomic (`Island::pill`).
+
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+
+use slint::{Color, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode};
+
+use crate::{
+    clock,
+    db::Db,
+    layout::{lyrics_width, pill_size, shape_radius, shape_size, window_size, Size, FLOAT_TOP},
+    lyrics::{self, Lyrics, LyricsState},
+    media::{self, live_position, Action, CoverUpdate, NowPlaying},
+    mode::{next_mode, IslandEvent, IslandMode},
+    mood::{pick_mood, MoodInput},
+    music::{self, MediaState},
+    palette, settings_window,
+    settings::{NotchStyle, Settings, Theme},
+    strings::t,
+    IslandWindow, MusicView, PillStyle, RailTab,
+};
+
+// Same delays as useIsland.ts: a passing cursor doesn't open it, a brief exit doesn't close it.
+const HOVER_OPEN: Duration = Duration::from_millis(120);
+const HOVER_CLOSE: Duration = Duration::from_millis(350);
+/// Keby naps after this long without the island changing mode (SLEEP_AFTER_MS in Island.tsx).
+const SLEEP_AFTER: Duration = Duration::from_secs(2 * 60);
+/// The pill's size animation (ANIM_MS in IslandShape.tsx).
+const ANIM: Duration = Duration::from_millis(260);
+/// The Music view's progress bar and time move this often.
+const PROGRESS_TICK: Duration = Duration::from_millis(500);
+/// Synced lyrics highlight word-by-word at this cadence while playing.
+const LYRICS_TICK: Duration = Duration::from_millis(120);
+/// Keby's centre from the pill's left edge: 16 px padding + half of the 32 px lamp.
+const LAMP_X: f64 = 32.0;
+
+thread_local! {
+    static CURRENT: RefCell<Option<Rc<Island>>> = const { RefCell::new(None) };
+}
+
+/// Pill size as two f32 in one atomic, so the watcher thread needs no lock.
+pub type SharedPill = Arc<AtomicU64>;
+
+pub fn unpack(bits: u64) -> Size {
+    Size { width: f32::from_bits((bits >> 32) as u32) as f64, height: f32::from_bits(bits as u32) as f64 }
+}
+
+fn pack(s: Size) -> u64 {
+    ((s.width as f32).to_bits() as u64) << 32 | (s.height as f32).to_bits() as u64
+}
+
+/// How far Keby's eyes glance toward a cursor `(dx, dy)` logical px away, in lamp viewBox
+/// units: up to 4 across and 2.6 down, full strength from 200 px (useLampEyes in KebyLamp.tsx).
+fn look_offset(dx: f64, dy: f64) -> (f64, f64) {
+    let n = dx.hypot(dy);
+    let n = if n == 0.0 { 1.0 } else { n };
+    let k = (n / 200.0).min(1.0);
+    (dx / n * 4.0 * k, dy / n * 2.6 * k)
+}
+
+fn color(c: palette::Rgb) -> Color {
+    Color::from_rgb_u8(c[0], c[1], c[2])
+}
+
+/// The gap above the pill: the floating style detaches it from the screen's edge.
+fn top_gap(s: &Settings) -> f64 {
+    if s.notch_style == NotchStyle::Floating { FLOAT_TOP } else { 0.0 }
+}
+
+/// The toggle hotkey's action (runs on the UI thread).
+pub fn toggle_island() {
+    Island::with(|i| i.toggle());
+}
+
+/// What the pill looks like for these settings, in `mode` at scale `k`. The island and the preview
+/// in Settings both draw from this, so they cannot drift apart.
+pub fn pill_style(s: &Settings, mode: IslandMode, k: f64, media: &MediaState, lyrics_open: bool) -> PillStyle {
+    // Auto-hide: the resting pill is a thin tab (other states that keep it open come later).
+    let tab = s.auto_hide && mode == IslandMode::Compact;
+    let shape = shape_size(mode, k, tab);
+    let expanded = pill_size(IslandMode::Expanded, k);
+    let extra = if mode == IslandMode::Expanded && lyrics_open { lyrics_width(k) } else { 0.0 };
+    let song = media.followed(s);
+    PillStyle {
+        width: (shape.width + extra) as f32,
+        height: shape.height as f32,
+        radius: shape_radius(mode, k, tab, s.radius) as f32,
+        head_height: pill_size(IslandMode::Compact, k).height as f32,
+        head_width: pill_size(IslandMode::Compact, k).width as f32,
+        panel_width: (expanded.width + extra) as f32,
+        panel_height: expanded.height as f32,
+        top: top_gap(s) as f32,
+        floating: s.notch_style == NotchStyle::Floating,
+        tab,
+        expanded: mode == IslandMode::Expanded,
+        mascot: s.mascot_enabled,
+        playing: media.playing(s),
+        ground: color(palette::lamp_ground(s.theme, s.color_preset, &s.color_custom, song)),
+        ink: color(palette::ink(s.theme)),
+        light: color(palette::lamp_light(s.theme, s.color_preset, &s.color_custom, song)),
+        // Ink on the accent: dark plum on the dark theme's bright tints, white on the light theme's dark ones.
+        on_light: if s.theme == Theme::Light { Color::from_rgb_u8(255, 255, 255) } else { Color::from_rgb_u8(0x1d, 0x10, 0x20) },
+        opacity: s.opacity as f32,
+        anim: if s.animations { ANIM.as_millis() as i64 } else { 0 },
+        glass: s.glass,
+        glass_tint: s.glass_tint as f32,
+        light_theme: s.theme == Theme::Light,
+    }
+}
+
+/// The pill, the Music view and the rail as one picture of "now" (the island, and the preview in
+/// Settings, draw from it).
+pub struct Stage {
+    pub style: PillStyle,
+    pub music: MusicView,
+    pub tabs: ModelRc<RailTab>,
+    pub settings_label: SharedString,
+}
+
+pub struct Island {
+    ui: slint::Weak<IslandWindow>,
+    db: Option<Arc<Db>>,
+    settings: RefCell<Settings>,
+    media: RefCell<MediaState>,
+    /// "Show now playing", for the poller's thread.
+    media_on: Arc<AtomicBool>,
+    /// The view open in the panel (a rail tab's id).
+    tab: Cell<i32>,
+    mode: Cell<IslandMode>,
+    /// Full lyrics pane open beside the player.
+    lyrics_open: Cell<bool>,
+    /// The scale picked from the monitor's width; used when the setting is "auto".
+    auto_k: Cell<f64>,
+    asleep: Cell<bool>,
+    hover_timer: Timer,
+    sleep_timer: Timer,
+    clock_timer: Timer,
+    progress_timer: Timer,
+    progress_ms: Cell<u64>,
+    pill: SharedPill,
+}
+
+impl Island {
+    /// Creates the island for this thread (the UI thread) and returns the shared hit area.
+    pub fn install(ui: &IslandWindow, settings: Settings, db: Option<Arc<Db>>) -> SharedPill {
+        let pill = SharedPill::default();
+        let island = Rc::new(Self {
+            ui: ui.as_weak(),
+            db,
+            media_on: Arc::new(AtomicBool::new(settings.music_enabled)),
+            settings: RefCell::new(settings),
+            media: RefCell::default(),
+            tab: Cell::new(0),
+            mode: Cell::new(IslandMode::Compact),
+            lyrics_open: Cell::new(false),
+            auto_k: Cell::new(1.0),
+            asleep: Cell::new(false),
+            hover_timer: Timer::default(),
+            sleep_timer: Timer::default(),
+            clock_timer: Timer::default(),
+            progress_timer: Timer::default(),
+            progress_ms: Cell::new(0),
+            pill: pill.clone(),
+        });
+        ui.on_tab_picked(|id| Island::with(|i| i.pick_tab(id)));
+        ui.on_music_control(|action| Island::with(|i| i.music_control(&action)));
+        ui.on_toggle_lyrics(|| Island::with(|i| i.toggle_lyrics()));
+        ui.on_open_settings(settings_window::open);
+        ui.on_music_action(settings_window::open);
+        island.tick_clock();
+        island.clock_timer.start(TimerMode::Repeated, Duration::from_secs(1), || Island::with(|i| i.tick_clock()));
+        island.wake();
+        island.apply();
+        CURRENT.with(|c| *c.borrow_mut() = Some(island));
+        pill
+    }
+
+    /// Runs `f` on the installed island. Call it on the UI thread only.
+    pub fn with(f: impl FnOnce(&Rc<Island>)) {
+        if let Some(island) = CURRENT.with(|c| c.borrow().clone()) {
+            f(&island);
+        }
+    }
+
+    /// The settings the island is showing now.
+    pub fn settings(&self) -> Settings {
+        self.settings.borrow().clone()
+    }
+
+    /// New settings from the Settings window: they apply at once.
+    pub fn update(&self, settings: Settings) {
+        self.media_on.store(settings.music_enabled, Ordering::Relaxed);
+        *self.settings.borrow_mut() = settings;
+        self.tick_clock();
+        self.sync_lyrics();
+        self.apply();
+    }
+
+    /// The scale in use: the setting, or the one picked from the monitor ("auto").
+    pub fn k(&self) -> f64 {
+        self.settings.borrow().scale.factor().unwrap_or(self.auto_k.get())
+    }
+
+    /// The monitor changed (another screen, a resolution change): the "auto" scale may too.
+    pub fn set_auto_k(&self, k: f64) {
+        self.auto_k.set(k);
+        self.apply();
+    }
+
+    /// The toggle hotkey: open when compact, close when expanded.
+    pub fn toggle(&self) {
+        self.go(next_mode(self.mode.get(), IslandEvent::Toggle));
+    }
+
+    fn go(&self, next: IslandMode) {
+        if next != self.mode.get() {
+            self.mode.set(next);
+            self.wake();
+            self.apply();
+        }
+    }
+
+    /// Any change of mode wakes Keby and restarts the nap timer.
+    fn wake(&self) {
+        self.asleep.set(false);
+        self.sleep_timer.start(TimerMode::SingleShot, SLEEP_AFTER, || {
+            Island::with(|i| {
+                i.asleep.set(true);
+                i.apply();
+            })
+        });
+    }
+
+    fn tick_clock(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let (n, lang) = (clock::now(), self.settings.borrow().language);
+        ui.set_date(clock::date(lang, n).into());
+        ui.set_time(clock::time(lang, n).into());
+    }
+
+    /// The cursor is at (`x`, `y`) logical px from the window's top-left corner: Keby looks at it.
+    pub fn look(&self, x: f64, y: f64) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let compact = pill_size(IslandMode::Compact, self.k());
+        let (cx, cy) = ((window_size().width - compact.width) / 2.0 + LAMP_X, top_gap(&self.settings.borrow()) + compact.height / 2.0);
+        let (lx, ly) = look_offset(x - cx, y - cy);
+        ui.set_look_x(lx as f32);
+        ui.set_look_y(ly as f32);
+    }
+
+    fn apply(&self) {
+        let stage = self.stage(self.mode.get());
+        let (playing, asleep) = (self.media.borrow().playing(&self.settings.borrow()), self.asleep.get());
+        // The gap above a floating pill counts as part of it for the cursor: the screen edge stays a target.
+        let style = &stage.style;
+        self.pill.store(pack(Size { width: style.width as f64, height: (style.height + style.top) as f64 }), Ordering::Relaxed);
+        self.sync_progress();
+        let Some(ui) = self.ui.upgrade() else { return };
+        ui.set_pill(stage.style);
+        ui.set_music(stage.music);
+        ui.set_tabs(stage.tabs);
+        ui.set_tab(self.tab.get());
+        ui.set_settings_label(stage.settings_label);
+        ui.set_mood(pick_mood(MoodInput { playing, ..MoodInput::new(self.mode.get(), asleep) }).name().into());
+    }
+
+    /// The cursor entered or left the pill. Restarting the timer cancels the pending change.
+    pub fn hover(self: &Rc<Self>, inside: bool) {
+        let (island, event) = (self.clone(), if inside { IslandEvent::HoverEnter } else { IslandEvent::HoverLeave });
+        self.hover_timer.start(TimerMode::SingleShot, if inside { HOVER_OPEN } else { HOVER_CLOSE }, move || {
+            island.go(next_mode(island.mode.get(), event));
+        });
+    }
+
+    /// Start asking Windows what is playing.
+    pub fn start_media(&self) {
+        media::start(self.media_on.clone());
+    }
+
+    /// The poller's word: what plays now, and what its cover looks like.
+    pub fn media_changed(&self, now: Option<NowPlaying>, cover: CoverUpdate) {
+        {
+            let mut m = self.media.borrow_mut();
+            m.loaded = true;
+            if m.now.as_ref().map(|n| &n.track_key) != now.as_ref().map(|n| &n.track_key) {
+                m.error.clear();
+            }
+            match cover {
+                CoverUpdate::Keep => {}
+                CoverUpdate::None => (m.cover, m.song) = (None, None),
+                CoverUpdate::Set(c) => {
+                    m.cover = Some(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&c.rgba, c.width, c.height)));
+                    m.song = Some(c.song);
+                }
+            }
+            m.now = now;
+        }
+        self.sync_lyrics();
+        settings_window::media_changed();
+        self.apply();
+    }
+
+    pub fn toggle_lyrics(&self) {
+        self.lyrics_open.set(!self.lyrics_open.get());
+        self.apply();
+    }
+
+    /// Fetch lyrics when enabled and a new track is playing, or clear them when off/idle.
+    fn sync_lyrics(&self) {
+        let (enabled, lang, now_info) = {
+            let s = self.settings.borrow();
+            let m = self.media.borrow();
+            (
+                s.lyrics_enabled,
+                s.language,
+                m.now.as_ref().map(|n| (n.track_key.clone(), n.title.clone(), n.artist.clone(), n.album.clone(), n.duration_ms)),
+            )
+        };
+        if !enabled || now_info.is_none() {
+            let mut m = self.media.borrow_mut();
+            if m.lyrics != LyricsState::Idle || !m.lyrics_track.is_empty() {
+                m.lyrics = LyricsState::Idle;
+                m.lyrics_track.clear();
+                m.lyrics_gen = m.lyrics_gen.wrapping_add(1);
+            }
+            return;
+        }
+        let Some((track_key, title, artist, album, duration_ms)) = now_info else { return };
+        let gen = {
+            let mut m = self.media.borrow_mut();
+            if m.lyrics_track == track_key {
+                return;
+            }
+            m.lyrics_track = track_key.clone();
+            m.lyrics_gen = m.lyrics_gen.wrapping_add(1);
+            m.lyrics = LyricsState::Loading;
+            m.lyrics_gen
+        };
+        lyrics::fetch_async(self.db.clone(), track_key, title, artist, album, duration_ms, lang, gen);
+    }
+
+    /// Receives an async lyrics fetch result, dropping stale replies from an older track.
+    pub fn lyrics_loaded(&self, track_key: String, gen: u64, res: Result<Lyrics, String>) {
+        {
+            let mut m = self.media.borrow_mut();
+            if m.lyrics_gen != gen || m.lyrics_track != track_key {
+                return;
+            }
+            m.lyrics = match res {
+                Ok(l) => LyricsState::Loaded(l),
+                Err(e) => LyricsState::Error(e),
+            };
+        }
+        settings_window::media_changed();
+        self.apply();
+    }
+
+    /// The player turned a command down (or there was no player): say so under the controls.
+    pub fn media_error(&self, message: String) {
+        self.media.borrow_mut().error = message;
+        self.apply();
+    }
+
+    /// Play/pause, next or previous. Play/pause shows at once; the next poll confirms it.
+    pub fn music_control(&self, action: &str) {
+        let action = match action {
+            "toggle" => Action::Toggle,
+            "next" => Action::Next,
+            "previous" => Action::Previous,
+            _ => return,
+        };
+        {
+            let mut m = self.media.borrow_mut();
+            m.error.clear();
+            if let (Action::Toggle, Some(n)) = (action, m.now.as_mut()) {
+                let at = media::now_ms();
+                (n.position_ms, n.position_at, n.playing) = (live_position(n, at), at, !n.playing);
+            }
+        }
+        media::control(action, self.settings.borrow().language);
+        self.apply();
+    }
+
+    pub fn pick_tab(&self, id: i32) {
+        self.tab.set(id);
+        self.apply();
+    }
+
+    fn lyrics_box_open(&self) -> bool {
+        let s = self.settings.borrow();
+        s.lyrics_enabled && self.lyrics_open.get() && self.tab.get() == 0 && self.media.borrow().now.is_some()
+    }
+
+    /// The pill as it is now (for the preview in Settings, in `mode`): its style, the Music view
+    /// and the rail.
+    pub fn stage(&self, mode: IslandMode) -> Stage {
+        let lyrics_open = self.lyrics_box_open();
+        let s = self.settings.borrow();
+        let m = self.media.borrow();
+        let k = self.k();
+        Stage {
+            style: pill_style(&s, mode, k, &m, lyrics_open),
+            music: music::view(&s, &m, media::now_ms(), lyrics_open, k),
+            tabs: music::tabs(s.language),
+            settings_label: t(s.language, "island.settings").into(),
+        }
+    }
+
+    /// What Settings > Music shows as "Detected".
+    pub fn detected(&self) -> (String, String) {
+        music::detected(self.settings.borrow().language, &self.media.borrow())
+    }
+
+    /// While playing with synced lyrics, advance at 120 ms for karaoke; otherwise 500 ms while expanded.
+    fn sync_progress(&self) {
+        let s = self.settings.borrow();
+        let m = self.media.borrow();
+        let playing = m.now.as_ref().is_some_and(|n| n.playing);
+        let want_ms = if playing && m.has_synced_lyrics(&s) {
+            LYRICS_TICK.as_millis() as u64
+        } else if playing && self.mode.get() == IslandMode::Expanded {
+            PROGRESS_TICK.as_millis() as u64
+        } else {
+            0
+        };
+        drop(m);
+        drop(s);
+        if want_ms == 0 {
+            self.progress_timer.stop();
+            self.progress_ms.set(0);
+        } else if !self.progress_timer.running() || self.progress_ms.get() != want_ms {
+            self.progress_ms.set(want_ms);
+            self.progress_timer.start(TimerMode::Repeated, Duration::from_millis(want_ms), || Island::with(|i| i.apply()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pill_survives_the_atomic() {
+        let s = Size { width: 460.0, height: 266.0 };
+        assert_eq!(unpack(pack(s)), s);
+        assert_eq!(unpack(0), Size { width: 0.0, height: 0.0 });
+    }
+
+    #[test]
+    fn eyes_look_toward_the_cursor_and_ease_off_when_near() {
+        assert_eq!(look_offset(0.0, 0.0), (0.0, 0.0));
+        // Far to the right: full glance, no vertical part.
+        let (x, y) = look_offset(500.0, 0.0);
+        assert!((x - 4.0).abs() < 1e-9 && y == 0.0);
+        // Straight up from far away: full vertical glance, upwards.
+        let (x, y) = look_offset(0.0, -400.0);
+        assert!(x == 0.0 && (y + 2.6).abs() < 1e-9);
+        // 100 px away is half strength.
+        let (x, _) = look_offset(100.0, 0.0);
+        assert!((x - 2.0).abs() < 1e-9);
+    }
+
+    fn style(s: &Settings, mode: IslandMode, k: f64) -> PillStyle {
+        pill_style(s, mode, k, &MediaState::default(), false)
+    }
+
+    #[test]
+    fn glass_and_theme_reach_the_style() {
+        let s = Settings { glass: true, glass_tint: 0.6, theme: Theme::Light, ..Settings::default() };
+        let st = style(&s, IslandMode::Compact, 1.0);
+        assert!(st.glass && st.light_theme);
+        assert_eq!(st.glass_tint, 0.6);
+        assert!(!style(&Settings::default(), IslandMode::Compact, 1.0).glass);
+    }
+
+    #[test]
+    fn the_style_follows_the_settings() {
+        let s = Settings { notch_style: NotchStyle::Floating, auto_hide: true, opacity: 0.5, animations: false, radius: 30.0, ..Settings::default() };
+        let rest = style(&s, IslandMode::Compact, 1.0);
+        assert!(rest.floating && rest.tab && rest.top == FLOAT_TOP as f32);
+        assert_eq!((rest.width, rest.height, rest.radius, rest.opacity, rest.anim), (140.0, 8.0, 4.0, 0.5, 0));
+        // Opened, the tab is a panel with the corner radius from the settings.
+        let open = style(&s, IslandMode::Expanded, 1.0);
+        assert!(!open.tab && open.expanded);
+        assert_eq!((open.width, open.height, open.radius), (460.0, 266.0, 30.0));
+        // The scale multiplies the sizes.
+        assert_eq!(style(&Settings::default(), IslandMode::Compact, 1.5).width, 420.0);
+    }
+
+    #[test]
+    fn the_panel_keeps_its_size_while_the_pill_resizes() {
+        // Content is laid out at these, whatever the pill is doing, so it never squeezes.
+        let s = Settings::default();
+        for mode in [IslandMode::Compact, IslandMode::Expanded] {
+            let st = style(&s, mode, 1.0);
+            assert_eq!((st.head_width, st.panel_width, st.panel_height), (280.0, 460.0, 266.0));
+        }
+    }
+
+    #[test]
+    fn a_playing_song_takes_over_the_pill_and_its_colours() {
+        let s = Settings::default();
+        let mut m = MediaState::default();
+        assert!(!pill_style(&s, IslandMode::Compact, 1.0, &m, false).playing);
+        m.now = Some(NowPlaying {
+            app: "Spotify".into(),
+            title: "t".into(),
+            artist: String::new(),
+            album: String::new(),
+            playing: true,
+            can_play_pause: true,
+            can_next: true,
+            can_previous: true,
+            position_ms: 0,
+            duration_ms: 0,
+            position_at: 0,
+            track_key: "k".into(),
+        });
+        m.song = Some(palette::Song { tint: [200, 50, 50], pair: Some(([80, 20, 20], [20, 20, 80])) });
+        let st = pill_style(&s, IslandMode::Compact, 1.0, &m, false);
+        assert!(st.playing);
+        // The lamp's light is the song's, lifted: (236, 121, 121).
+        assert_eq!(st.light, Color::from_rgb_u8(236, 121, 121));
+        // Not following: the preset's light, though the song still plays.
+        let own = pill_style(&Settings { color_follow_music: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false);
+        assert!(own.playing && own.light != st.light);
+        // The feature off: nothing plays as far as the pill is concerned.
+        assert!(!pill_style(&Settings { music_enabled: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false).playing);
+        // Open lyrics widens only the expanded panel.
+        let wide = pill_style(&s, IslandMode::Expanded, 1.0, &m, true);
+        assert_eq!((wide.width, wide.panel_width), (740.0, 740.0));
+    }
+}

@@ -1,0 +1,306 @@
+/* Scan only src/: without git, Tailwind ignores .gitignore and would crawl src-tauri/target. */
+@import "tailwindcss" source(".");
+
+/* Window is transparent; only the pill paints. */
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Island drops down from the top edge on launch. */
+@keyframes island-in {
+  from { transform: translateY(-100%); }
+}
+.island-in {
+  animation: island-in 320ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .island-in { animation: none; }
+}
+
+/* Content of each mode fades in after the pill starts morphing, so text never
+   squashes or overflows while the size animates. */
+@keyframes island-content-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+.island-content {
+  animation: island-content-in 200ms ease-out 80ms both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .island-content { animation: none; }
+}
+.no-motion .island-content { animation: none; }
+/* Auto-hide: the pill's content fades out as it shrinks to the tab, and back in as it grows. */
+.compact-wrap { transition: opacity 140ms 80ms; }
+.compact-conceal { opacity: 0; visibility: hidden; transition: opacity 100ms, visibility 0s 100ms; }
+
+/* Now-playing equalizer: three bars, staggered. Flat when paused. */
+.eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; flex: none; }
+.eq i { width: 3px; height: 3px; border-radius: 1px; background: rgb(var(--tint, 52 211 153)); }
+.eq-on i { animation: eq-level 900ms ease-in-out infinite; }
+.eq-on i:nth-child(2) { animation-delay: -300ms; }
+.eq-on i:nth-child(3) { animation-delay: -600ms; }
+@keyframes eq-level { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+@media (prefers-reduced-motion: reduce) { .eq-on i { animation: none; height: 8px; } }
+.no-motion .eq-on i { animation: none; height: 8px; }
+
+/* Island slider (volume): thin track in the pill's own colour. */
+.island-range { -webkit-appearance: none; appearance: none; height: 16px; background: transparent; cursor: pointer; }
+.island-range::-webkit-slider-runnable-track {
+  height: 5px; border-radius: 3px;
+  background: linear-gradient(to right, currentColor var(--fill), color-mix(in srgb, currentColor 20%, transparent) var(--fill));
+}
+.island-range::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; margin-top: -4.5px; border-radius: 50%;
+  background: currentColor; box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+.island-range:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 4px; }
+
+/* Scrollbars stay invisible until hovered (shelf row, clipboard list). */
+.soft-scroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.soft-scroll:hover { scrollbar-color: color-mix(in srgb, currentColor 22%, transparent) transparent; }
+
+/* Soft depth under the pill (top edge stays flush with the screen). A box-shadow on the fill:
+   a filter on the resizing wrapper re-rasterised the whole subtree on every frame of the morph. */
+.island-shadow { --lift: 0 10px 36px rgb(0 0 0 / 0.35); }
+
+/* Play button: pill colour on a solid disc of the text colour. */
+.play-ink { color: var(--fill, #000); display: grid; place-items: center; width: 100%; height: 100%; }
+
+/* Song-coloured glow behind the album cover. */
+.cover-glow {
+  position: absolute; inset: 10px; z-index: -1; border-radius: 1rem;
+  background: rgb(var(--tint) / 0.55); filter: blur(18px);
+}
+
+/* Navigation row at the top of the expanded panel. */
+/* Above the tab content that follows it, or the hover labels would paint underneath. */
+.rail { position: relative; z-index: 10; display: flex; flex: none; align-items: center; gap: 2px; }
+.rail-item {
+  position: relative; display: grid; place-items: center; flex: none;
+  width: var(--item, 28px); height: var(--item, 28px); border-radius: 50%;
+  opacity: 0.6; transition: opacity 140ms, background-color 140ms, color 140ms;
+  animation: rail-item-in 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation-delay: calc(var(--i, 0) * 30ms + 60ms);
+}
+.rail-item:hover, .rail-item:focus-visible { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); outline: none; }
+.rail-active { opacity: 1; color: rgb(var(--tint)); background: color-mix(in srgb, currentColor 16%, transparent); }
+.rail-divider { width: 1px; height: 16px; margin: 0 3px; background: color-mix(in srgb, currentColor 18%, transparent); }
+/* Tooltip under the icon, inside the panel; the last icon right-aligns so it isn't cut off. */
+.rail-label {
+  position: absolute; left: 50%; top: calc(100% + 6px); z-index: 2;
+  padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  font-size: 12px; font-weight: 500; background: #14141a; color: #fff;
+  opacity: 0; transform: translate(-50%, -4px); pointer-events: none;
+  transition: opacity 140ms, transform 140ms;
+}
+.rail-item[data-end] .rail-label { left: auto; right: 0; transform: translate(0, -4px); }
+.rail-item:hover .rail-label, .rail-item:focus-visible .rail-label { opacity: 1; transform: translate(-50%, 0); }
+.rail-item[data-end]:hover .rail-label, .rail-item[data-end]:focus-visible .rail-label { transform: none; }
+@keyframes rail-item-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .rail-item { animation: none; }
+}
+.no-motion .rail-item { animation: none; }
+
+/* Views fill the expanded panel at any size set in Settings (container units). */
+.music-view { container-type: size; --cover: clamp(64px, min(100cqh, 42cqw), 180px); }
+.music-title { font-size: clamp(14px, 7cqh, 18px); }
+.shelf-row { container-type: size; }
+/* Thumbnail = row height minus the name line and padding, within sane bounds. */
+/* 46px = name line + gap + tile padding + row padding + thin scrollbar, so the name never clips. */
+/* Fixed square: a tall photo must never stretch the tile and push the name out. */
+.shelf-thumb { --t: clamp(28px, calc(100cqh - 46px), 128px); width: var(--t); height: var(--t); flex: none; overflow: hidden; border-radius: 0.5rem; }
+.shelf-tile { width: calc(clamp(28px, calc(100cqh - 46px), 128px) + 12px); min-width: 64px; }
+
+/* Keby, the mascot. */
+.keby-lane { position: relative; flex: 1; min-width: 0; height: 28px; container-type: inline-size; }
+.keby-walker { position: absolute; left: 0; top: 0; display: block; animation: keby-walk 11s ease-in-out infinite; }
+.keby-facing { display: block; animation: keby-face 11s steps(1) infinite; }
+.keby-body { animation: keby-bob 0.55s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+.keby-eyes { animation: keby-blink 4.2s infinite, keby-glance 7s ease-in-out infinite; transform-origin: 50% 60%; transform-box: fill-box; }
+/* Feet step in turn while walking, in time with the bob. */
+.keby-foot-l, .keby-foot-r { transform-box: fill-box; }
+.keby-walker .keby-foot-l { animation: keby-step 0.55s ease-in-out infinite alternate; }
+.keby-walker .keby-foot-r { animation: keby-step 0.55s ease-in-out -0.55s infinite alternate; }
+.keby-sway { transform-box: view-box; transform-origin: 16px 25px; }
+.keby-vibe .keby-sway { animation: keby-sway 0.5s ease-in-out infinite alternate; }
+.keby-yay { animation: keby-hop 420ms cubic-bezier(0.3, 0.7, 0.4, 1) both; }
+.keby-whoa { animation: keby-pop 320ms ease-out both; }
+.keby-hmm .keby-eyes { animation: keby-blink 4.2s infinite, keby-ponder 2.6s ease-in-out infinite alternate; }
+@keyframes keby-walk {
+  0%, 8% { transform: translateX(0); }
+  46%, 54% { transform: translateX(calc(100cqw - 28px)); }
+  92%, 100% { transform: translateX(0); }
+}
+/* Face the way it walks: right on the way out, left on the way back. */
+@keyframes keby-face { 0% { transform: scaleX(1); } 50% { transform: scaleX(-1); } }
+@keyframes keby-bob { to { transform: translateY(-1px) scaleY(0.97); } }
+@keyframes keby-blink { 0%, 93%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes keby-glance { 0%, 40%, 100% { translate: 0 0; } 50%, 70% { translate: 0.8px 0; } }
+@keyframes keby-step { from { translate: 0 0; } to { translate: 0 -0.6px; } }
+@keyframes keby-sway { from { rotate: -4deg; } to { rotate: 4deg; } }
+@keyframes keby-hop { 0%, 100% { translate: 0 0; } 40% { translate: 0 -3px; } 70% { translate: 0 0.5px; } }
+@keyframes keby-pop { 0%, 100% { scale: 1; } 45% { scale: 1.12; } }
+@keyframes keby-ponder { 0%, 30% { translate: 0 0; } 70%, 100% { translate: -0.9px 0; } }
+
+/* Sleep and oops stand still: no bob, no steps. */
+.keby-lane-still .keby-walker, .keby-lane-still .keby-facing, .keby-lane-still .keby-foot-l, .keby-lane-still .keby-foot-r,
+.keby-sleep .keby-body, .keby-oops .keby-body { animation: none; }
+.keby-lane-still .keby-walker { left: 4px; }
+.keby-z { position: absolute; left: 24px; top: -4px; display: flex; gap: 1px; font: 600 9px/1 system-ui; color: rgb(var(--tint, 52 211 153)); }
+.keby-z i { font-style: normal; animation: keby-z 2.4s ease-out infinite; opacity: 0; }
+.keby-z i:nth-child(2) { animation-delay: 1.2s; font-size: 7px; }
+@keyframes keby-z { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(4px, -6px); } }
+
+/* Keby beside the now-playing title; dropped only on the narrowest pills. */
+.np-row { container-type: inline-size; }
+@container (max-width: 199px) { .np-keby { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .keby-walker, .keby-facing, .keby-body, .keby-eyes, .keby-z i, .keby-foot-l, .keby-foot-r,
+  .keby-sway, .keby-yay, .keby-whoa, .keby-hmm .keby-eyes { animation: none; }
+  .keby-z i { opacity: 1; }
+}
+.no-motion .keby-walker, .no-motion .keby-facing, .no-motion .keby-body, .no-motion .keby-eyes, .no-motion .keby-z i,
+.no-motion .keby-foot-l, .no-motion .keby-foot-r, .no-motion .keby-sway, .no-motion .keby-yay, .no-motion .keby-whoa { animation: none; }
+.no-motion .keby-z i { opacity: 1; }
+
+/* HUD level bar (volume / brightness) in the compact pill. */
+.hud-bar { flex: 1; height: 4px; border-radius: 2px; background: color-mix(in srgb, currentColor 18%, transparent); overflow: hidden; }
+.hud-bar > i { display: block; height: 100%; border-radius: 2px; background: rgb(var(--tint)); transition: width 120ms ease-out; }
+
+/* Island colour: two registered stops so changes animate (CSS can't tween gradients). */
+@property --c1 { syntax: "<color>"; inherits: true; initial-value: #0d3b3a; }
+@property --c2 { syntax: "<color>"; inherits: true; initial-value: #1b1f4a; }
+.island-fill {
+  background:
+    radial-gradient(120% 140% at 15% -20%, rgb(255 255 255 / 0.07), transparent 60%),
+    linear-gradient(115deg, var(--c1), var(--c2));
+  box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.06), var(--lift, 0 0 transparent);
+}
+@media (prefers-reduced-motion: reduce) { .island-fill { transition: none; } }
+
+/* Music controls scale with the panel (container: .music-view). */
+.music-time { font-size: clamp(11px, 6.4cqh, 13px); }
+.music-btn { width: clamp(28px, 18cqh, 34px); height: clamp(28px, 18cqh, 34px); }
+.music-play { width: clamp(36px, 24cqh, 46px); height: clamp(36px, 24cqh, 46px); }
+
+/* Lyrics: the sung line is bright and tinted, neighbours recede. */
+.lyric-now { font-size: clamp(12px, 7cqh, 14px); font-weight: 600; line-height: 1.3; color: rgb(var(--tint)); }
+.lyric-word { display: inline; animation: lyric-in 200ms ease-out both; }
+.lyric-swap { animation: lyric-in 220ms ease-out both; }
+@keyframes lyric-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .lyric-word, .lyric-swap { animation: none; } }
+.no-motion .lyric-word, .no-motion .lyric-swap { animation: none; }
+
+/* Liquid glass, iOS 26 style: a nearly clear body, a bright specular sheen along the top, light
+   gathering at the bottom edge, and a rim that catches light at the top-left and bottom-right
+   (the ::after gradient border). Tinted by the island colour (--glass-tint 0..1).
+   ponytail: the desktop behind isn't blurred (WebView2 can't sample other windows), so a faint
+   dark base and a text shadow keep text readable; a real blur needs DWM acrylic over a window region. */
+.island-glass {
+  background:
+    radial-gradient(130% 80% at 50% -18%, rgb(255 255 255 / 0.16), transparent 58%),
+    radial-gradient(90% 55% at 50% 125%, rgb(255 255 255 / 0.07), transparent 62%),
+    linear-gradient(115deg,
+      color-mix(in srgb, var(--c1) calc(var(--glass-tint, 0.35) * 100%), transparent),
+      color-mix(in srgb, var(--c2) calc(var(--glass-tint, 0.35) * 100%), transparent)),
+    rgb(14 14 20 / 0.34);
+  box-shadow:
+    inset 0 1px 0.5px rgb(255 255 255 / 0.22),
+    inset 0 -1px 0.5px rgb(255 255 255 / 0.08),
+    inset 0 0 14px rgb(255 255 255 / 0.03),
+    inset 0 -14px 26px -14px rgb(255 255 255 / 0.07),
+    var(--lift, 0 0 transparent);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+}
+.island-glass::after {
+  content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.04) 30%, rgb(255 255 255 / 0.01) 62%, rgb(255 255 255 / 0.22));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.island-glass.glass-light {
+  background:
+    radial-gradient(130% 80% at 50% -18%, rgb(255 255 255 / 0.5), transparent 58%),
+    radial-gradient(90% 55% at 50% 125%, rgb(255 255 255 / 0.2), transparent 62%),
+    linear-gradient(115deg,
+      color-mix(in srgb, var(--c1) calc(var(--glass-tint, 0.35) * 100%), transparent),
+      color-mix(in srgb, var(--c2) calc(var(--glass-tint, 0.35) * 100%), transparent)),
+    rgb(255 255 255 / 0.4);
+  box-shadow:
+    inset 0 1px 0.5px rgb(255 255 255 / 0.6),
+    inset 0 -1px 0.5px rgb(0 0 0 / 0.1),
+    inset 0 0 14px rgb(255 255 255 / 0.2),
+    var(--lift, 0 0 transparent);
+  text-shadow: 0 1px 1px rgb(255 255 255 / 0.6);
+}
+.island-glass.glass-light::after {
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.1) 30%, rgb(0 0 0 / 0.05) 62%, rgb(0 0 0 / 0.14));
+}
+
+/* Idle pill: the weather steps aside on narrow pills. */
+.idle-row { container-type: inline-size; }
+@container (max-width: 299px) { .idle-weather { display: none; } }
+
+/* Text wider than its box slides to its end and back instead of being cut (--d = -overflow). */
+.marquee { animation: marquee 6s ease-in-out infinite alternate; }
+@keyframes marquee { 0%, 15% { transform: translateX(0); } 85%, 100% { transform: translateX(var(--d)); } }
+
+/* Karaoke: the sung part of the line is bright, what's left is dim. */
+.karaoke { transition: transform 400ms ease-out; }
+.karaoke-sung { transition: opacity 160ms, color 160ms; }
+.karaoke-next { opacity: 0.45; transition: opacity 160ms; }
+
+.lyrics-box { container-type: size; }
+/* Full lyrics beside the player; the line being sung stands out in the tint. */
+.lyrics-full {
+  /* Bottom padding lets the last lines reach the middle too (container: .lyrics-box). The top has none:
+     the first lines sit at the top instead of under an empty slot. */
+  display: flex; flex-direction: column; gap: 2px; padding-block: 2px 40cqh;
+  mask-image: linear-gradient(transparent, #000 6%, #000 82%, transparent);
+}
+.lyrics-full li { padding: 3px 8px; border-radius: 8px; font-size: 13px; line-height: 1.35; transition: opacity 300ms, background-color 300ms; }
+.lyrics-full .lyric-line { opacity: 0.55; }
+.lyrics-full .lyric-past { opacity: 0.3; }
+.lyrics-full .lyric-current {
+  font-size: 14px; font-weight: 600;
+  background: rgb(var(--tint) / 0.16);
+  box-shadow: inset 2px 0 0 rgb(var(--tint));
+}
+.lyrics-full .lyric-current .karaoke-sung { color: rgb(var(--tint)); }
+.lyrics-full .lyric-meta { font-size: 10.5px; opacity: 0.4; }
+
+@media (prefers-reduced-motion: reduce) { .marquee, .karaoke { animation: none; transition: none; } }
+.no-motion .marquee, .no-motion .karaoke { animation: none; transition: none; }
+
+/* Task checklist: a round check in the tint whose tick draws itself. Transitions only,
+   so opening the panel doesn't replay it on tasks already done. The tint is always
+   lifted bright (useCoverTint), so a near-black tick reads on it in both themes. */
+.task-check {
+  display: grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 55%, transparent);
+  transition: background-color 140ms ease-out, box-shadow 140ms ease-out, transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.task-row:hover .task-check { box-shadow: inset 0 0 0 1.5px rgb(var(--tint)); }
+.task-row:active .task-check { transform: scale(0.86); }
+.task-check svg {
+  width: 11px; height: 11px; fill: none; stroke: #0b0b0f; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0;
+  transition: stroke-dashoffset 200ms cubic-bezier(0.22, 1, 0.36, 1) 40ms, opacity 40ms;
+}
+.task-row input:checked + .task-check { background: rgb(var(--tint)); box-shadow: inset 0 0 0 1.5px rgb(var(--tint)); }
+.task-row input:checked + .task-check svg { stroke-dashoffset: 0; opacity: 1; }
+.task-row input:focus-visible + .task-check { outline: 2px solid currentColor; outline-offset: 2px; }
+.task-title { text-decoration: line-through transparent; transition: opacity 160ms ease-out, text-decoration-color 160ms ease-out; }
+.task-row input:checked ~ .task-title { opacity: 0.55; text-decoration-color: currentColor; }
+@media (prefers-reduced-motion: reduce) { .task-check, .task-check svg, .task-title { transition: none; } }
+.no-motion .task-check, .no-motion .task-check svg, .no-motion .task-title { transition: none; }

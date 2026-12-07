@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>Metro</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{width:1440px;height:900px;overflow:hidden;background:#3a3d44;font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;color:#fff}
+.panel{position:absolute;left:330px;top:0;width:760px;height:380px;background:#000;overflow:hidden;box-shadow:0 22px 44px #0007}
+.word{position:absolute;left:30px;top:-22px;font-size:150px;font-weight:200;letter-spacing:-.04em;white-space:nowrap;line-height:1.1}
+.tile{position:absolute;left:36px;top:158px;width:190px;height:190px;background:#00bde3;display:flex;align-items:flex-end;padding:12px 14px;font-size:44px;font-weight:300}
+.info{position:absolute;left:252px;top:152px;right:36px}h1{font-size:46px;font-weight:300;line-height:1.1}.art{font-size:26px;color:#aaa;font-weight:300}
+.bar{height:6px;background:#333;margin-top:26px}.bar i{display:block;width:42%;height:100%;background:#00bde3}
+.ctl{display:flex;gap:10px;margin-top:24px}.ctl span{width:64px;height:58px;display:grid;place-items:center;border:2px solid #fff;font-size:24px}.ctl b{width:64px;height:58px;display:grid;place-items:center;background:#00bde3;font-size:24px}
+.rail{position:absolute;left:1106px;top:0;width:64px;background:#000;display:flex;flex-direction:column}
+.rail i{width:64px;height:60px;display:grid;place-items:center;font-style:normal;font-size:24px;color:#aaa}.rail i.on{background:#00bde3;color:#fff}
+.set{position:absolute;left:220px;top:420px;width:1000px;height:450px;background:#000;overflow:hidden;box-shadow:0 18px 40px #0006}
+.pivot{position:absolute;left:36px;top:-14px;white-space:nowrap;font-size:96px;font-weight:200;letter-spacing:-.03em}.pivot em{font-style:normal;color:#555;margin-left:36px}
+.main{position:absolute;left:40px;right:40px;top:120px}
+.row{display:flex;justify-content:space-between;align-items:center;padding:20px 0;font-size:28px;font-weight:300;border-top:1px solid #333}
+.sw{width:66px;height:30px;background:#00bde3;position:relative}.sw:after{content:"";position:absolute;right:0;top:0;width:18px;height:30px;background:#fff}
+.seg{display:flex;font-size:26px}.seg span{padding:4px 24px;border:2px solid #fff}.seg b{padding:4px 24px;background:#00bde3;font-weight:400;border:2px solid #00bde3}
+.tiles{display:flex;gap:10px;margin-top:18px}.tiles div{width:134px;height:96px;display:flex;align-items:flex-end;padding:8px 12px;font-size:24px;font-weight:300}
+</style></head><body>
+<section class="panel"><div class="word">musik</div><div class="tile">s7</div><div class="info"><h1>dan…</h1><div class="art">sheila on 7</div><div class="bar"><i></i></div><div class="ctl"><span>◂◂</span><b>❙❙</b><span>▸▸</span></div></div></section>
+<nav class="rail"><i class="on">♪</i><i>✦</i><i>◔</i><i>▦</i><i>≡</i><i>⋯</i></nav>
+<section class="set"><div class="pivot">tampilan<em>perilaku</em><em>shortcut</em></div>
+<div class="main"><div class="row"><span>versi tampilan</span><div class="seg"><span>v1</span><b>v2</b></div></div><div class="row"><span>ikut warna lagu</span><div class="sw"></div></div><div class="tiles"><div style="background:#00bde3">cyan</div><div style="background:#e6007e">magenta</div><div style="background:#a4e600">lime</div></div></div></section>
+</body></html>

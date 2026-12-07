@@ -1,0 +1,872 @@
+// The Music feature's pieces: the now-playing row in the resting pill, the Music view in the
+// expanded panel, and the navigation row (rail) at the top of that panel. Port of
+// src/music/Music.tsx and src/island/Rail.tsx, V2 look.
+//
+// No endless animations (see lamp.slint): the equaliser bars and the sliding title step on a
+// timer a few times a second instead, so an idle island still wakes only that often.
+import { Lamp } from "lamp.slint";
+
+export struct RailTab {
+    id: int,
+    label: string,
+    // SVG path commands on a 24-unit grid.
+    icon: string,
+}
+
+export struct LyricRow {
+    text: string,
+    sung: string,
+    rest: string,
+    // "past", "current", "next", "meta", "note"
+    kind: string,
+}
+
+export struct MusicView {
+    // "off", "looking", "nothing" or "playing".
+    state: string,
+    title: string,
+    // "Artist · Player", under the title in the panel.
+    artist-line: string,
+    // Under the title in the pill: artist, else album, else the player.
+    sub: string,
+    cover: image,
+    has-cover: bool,
+    playing: bool,
+    can-toggle: bool,
+    can-prev: bool,
+    can-next: bool,
+    has-duration: bool,
+    progress: float,
+    position: string,
+    remaining: string,
+    error: string,
+    empty-title: string,
+    empty-hint: string,
+    empty-action: string,
+    l-prev: string,
+    l-toggle: string,
+    l-next: string,
+    lyrics-enabled: bool,
+    lyrics-open: bool,
+    lyrics-width: length,
+    has-lyric-line: bool,
+    lyric-sung: string,
+    lyric-rest: string,
+    lyric-sub: string,
+    // "", "loading", "error", "notFound", "instrumental", "found"
+    lyrics-status: string,
+    lyrics-note: string,
+    lyrics-rows: [LyricRow],
+    lyrics-active: int,
+    l-lyrics-toggle: string,
+}
+
+// One line of text that never gets cut: wider than its box, it slides to its end and back,
+// resting a moment at each end.
+component Marquee inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 13px;
+    in property <int> font-weight: 400;
+    in property <color> ink;
+    in property <bool> moving: true;
+
+    // How far the text overshoots its box.
+    property <length> over: max(0px, label.preferred-width - root.width);
+    // Distance travelled in a cycle: out, rest, back, rest (30 px of rest at each end).
+    property <length> phase: 0px;
+    property <length> pos: root.phase < root.over + 60px
+        ? min(max(root.phase - 30px, 0px), root.over)
+        : min(max(root.over - (root.phase - root.over - 90px), 0px), root.over);
+
+    min-height: label.preferred-height;
+    clip: true;
+
+    Timer {
+        interval: 66ms;
+        running: root.moving && root.over > 1px;
+        triggered => {
+            root.phase += 2px;
+            if (root.phase >= 2 * (root.over + 60px)) {
+                root.phase = 0px;
+            }
+        }
+    }
+
+    label := Text {
+        x: -root.pos;
+        height: parent.height;
+        width: root.moving ? self.preferred-width : root.width;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        color: root.ink;
+        vertical-alignment: center;
+        overflow: root.moving ? TextOverflow.clip : TextOverflow.elide;
+    }
+}
+
+// Three bars that bounce while playing.
+component Bars inherits Rectangle {
+    in property <bool> moving;
+    in property <color> tint;
+    property <int> step: 0;
+    width: 13px;
+    height: 12px;
+
+    Timer {
+        interval: 170ms;
+        running: root.moving;
+        triggered => { root.step += 1; }
+    }
+    for i in 3: Rectangle {
+        x: i * 5px;
+        width: 3px;
+        height: root.moving ? [3px, 12px, 7px, 10px, 4px, 8px][Math.mod(root.step + i * 2, 6)] : 8px;
+        y: parent.height - self.height;
+        border-radius: 1px;
+        background: root.tint;
+    }
+}
+
+// The album cover, or a music note when the player offers none.
+component Cover inherits Rectangle {
+    in property <image> source;
+    in property <bool> has-cover;
+    in property <length> corner: 8px;
+    in property <color> ink;
+    border-radius: root.corner;
+    clip: true;
+    background: root.has-cover ? transparent : root.ink.with-alpha(0.1);
+
+    if root.has-cover: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+    if !root.has-cover: Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: parent.width / 2;
+        height: parent.height / 2;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        opacity: 0.5;
+        commands: "M9 18V5l11-2v13M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M14 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0";
+        stroke: root.ink;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+}
+
+// One sung line with two-tone word highlighting; wider lines slide so the newest sung word stays visible.
+component KaraokeLine inherits Rectangle {
+    in property <string> sung;
+    in property <string> rest;
+    in property <color> ink;
+    in property <length> font-size: 13px;
+    in property <int> font-weight: 500;
+
+    property <length> over: max(0px, sung-t.preferred-width + rest-t.preferred-width - root.width);
+    property <length> want: max(0px, sung-t.preferred-width - root.width * 0.7);
+    property <length> shift: min(root.over, root.want);
+
+    min-height: max(sung-t.preferred-height, rest-t.preferred-height);
+    clip: true;
+
+    HorizontalLayout {
+        x: -root.shift;
+        width: sung-t.preferred-width + rest-t.preferred-width;
+        height: parent.height;
+        animate x { duration: 180ms; easing: ease-out; }
+        sung-t := Text {
+            text: root.sung;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            color: root.ink;
+            vertical-alignment: center;
+        }
+        rest-t := Text {
+            text: root.rest;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            color: root.ink.with-alpha(0.45);
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The resting pill while a song plays: cover, the line being sung (or title) over the artist, bars, Keby.
+export component NowPlayingRow inherits Rectangle {
+    in property <MusicView> music;
+    in property <color> ink;
+    in property <color> light;
+    in property <bool> moving;
+    in property <bool> mascot;
+    in property <string> mood;
+    in property <float> look-x: 0;
+    in property <float> look-y: 0;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 10px;
+
+        Rectangle {
+            width: 28px;
+            Cover {
+                y: (parent.height - self.height) / 2;
+                width: 28px;
+                height: 28px;
+                corner: 6px;
+                ink: root.ink;
+                source: root.music.cover;
+                has-cover: root.music.has-cover;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            VerticalLayout {
+                alignment: center;
+                if root.music.has-lyric-line: KaraokeLine {
+                    sung: root.music.lyric-sung;
+                    rest: root.music.lyric-rest;
+                    ink: root.ink;
+                }
+                if !root.music.has-lyric-line: Marquee {
+                    text: root.music.title;
+                    font-size: 13px;
+                    font-weight: 500;
+                    ink: root.ink;
+                    moving: root.moving;
+                }
+                Marquee {
+                    text: root.music.has-lyric-line ? root.music.lyric-sub : root.music.sub;
+                    font-size: 11px;
+                    ink: root.ink;
+                    opacity: 0.6;
+                    moving: root.moving;
+                }
+            }
+        }
+        Rectangle {
+            width: 13px;
+            Bars {
+                y: (parent.height - self.height) / 2;
+                moving: root.moving;
+                tint: root.light;
+            }
+        }
+        if root.mascot: Rectangle {
+            width: 32px;
+            Lamp {
+                y: (parent.height - self.height) / 2;
+                mood: root.mood;
+                light: root.light;
+                text-color: root.ink;
+                look-x: root.look-x;
+                look-y: root.look-y;
+            }
+        }
+    }
+}
+
+// A flat round button with a glyph.
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <color> ink;
+    in property <length> glyph: 20px;
+    in property <bool> active: true;
+    callback clicked();
+
+    border-radius: self.width / 2;
+    background: (area.has-hover && root.active) ? root.ink.with-alpha(0.12) : transparent;
+    opacity: root.active ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.glyph;
+        height: root.glyph;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        fill: root.ink;
+    }
+    area := TouchArea {
+        enabled: root.active;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Play/pause: a disc of the accent colour.
+component PlayButton inherits Rectangle {
+    in property <bool> playing;
+    in property <bool> active: true;
+    in property <string> label;
+    in property <color> fill;
+    in property <color> glyph-color;
+    callback clicked();
+
+    border-radius: self.width / 2;
+    background: root.fill;
+    opacity: root.active ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: parent.width * 0.45;
+        height: parent.height * 0.45;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.playing
+            ? "M7 5h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM15 5h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"
+            : "M6.5 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L8 4.64A1 1 0 0 0 6.5 5.5z";
+        fill: root.glyph-color;
+    }
+    TouchArea {
+        enabled: root.active;
+        clicked => { root.clicked(); }
+    }
+}
+
+// All the lyrics beside the player, keeping the active line centred as the song progresses.
+component FullLyrics inherits Rectangle {
+    in property <MusicView> m;
+    in property <color> ink;
+    in property <color> light;
+
+    property <int> active: root.m.lyrics-active;
+    property <string> status: root.m.lyrics-status;
+
+    changed active => {
+        if (root.m.lyrics-status == "found") {
+            if (self.active >= 0 && list.content-height > list.height) {
+                list.content-y = -min(
+                    max(0px, list.content-height - list.height),
+                    max(0px, (list.content-height / max(1, root.m.lyrics-rows.length)) * (self.active + 0.5) - list.height / 2)
+                );
+            } else if (self.active < 0) {
+                list.content-y = 0px;
+            }
+        }
+    }
+    changed status => {
+        if (self.status != "found") {
+            list.content-y = 0px;
+        }
+    }
+
+    if root.m.lyrics-status == "loading" || root.m.lyrics-status == "notFound": Text {
+        width: parent.width - 16px;
+        x: 8px;
+        text: root.m.lyrics-note;
+        color: root.ink;
+        opacity: 0.5;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    if root.m.lyrics-status == "error": Text {
+        width: parent.width - 16px;
+        x: 8px;
+        text: root.m.lyrics-note;
+        color: #f87171;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    if root.m.lyrics-status == "instrumental": HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Rectangle {
+            width: 14px;
+            Path {
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M10 17.5a3 3 0 1 1-2-2.83V5l10-2v11.5a3 3 0 1 1-2-2.83V6.2l-6 1.2z";
+                fill: root.ink;
+                opacity: 0.6;
+            }
+        }
+        Text {
+            text: root.m.lyrics-note;
+            color: root.ink;
+            opacity: 0.6;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+    list := Flickable {
+        visible: root.m.lyrics-status == "found";
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+
+        VerticalLayout {
+            width: list.width;
+            padding-right: 4px;
+            spacing: 6px;
+            alignment: start;
+
+            for row in root.m.lyrics-rows: Rectangle {
+                width: parent.width - 4px;
+                min-height: row.kind == "note" ? 18px : row-measure.preferred-height;
+
+                row-measure := Text {
+                    visible: false;
+                    width: parent.width;
+                    text: row.text;
+                    font-size: row.kind == "meta" ? 11px : (row.kind == "current" ? 14px : 13px);
+                    font-weight: row.kind == "current" ? 600 : 400;
+                    wrap: word-wrap;
+                }
+
+                if row.kind == "note": Path {
+                    x: 0px;
+                    y: 2px;
+                    width: 13px;
+                    height: 13px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M10 17.5a3 3 0 1 1-2-2.83V5l10-2v11.5a3 3 0 1 1-2-2.83V6.2l-6 1.2z";
+                    fill: root.ink;
+                    opacity: 0.45;
+                }
+
+                if row.kind == "current": Rectangle {
+                    width: parent.width;
+                    height: (s-cur.preferred-width + r-cur.preferred-width <= parent.width)
+                        ? max(s-cur.preferred-height, r-cur.preferred-height)
+                        : w-cur.preferred-height;
+                    property <bool> fits: s-cur.preferred-width + r-cur.preferred-width <= parent.width;
+
+                    HorizontalLayout {
+                        visible: parent.fits;
+                        alignment: start;
+                        s-cur := Text {
+                            text: row.sung;
+                            color: root.light;
+                            font-size: 14px;
+                            font-weight: 600;
+                        }
+                        r-cur := Text {
+                            text: row.rest;
+                            color: root.ink.with-alpha(0.55);
+                            font-size: 14px;
+                            font-weight: 600;
+                        }
+                    }
+                    w-cur := Text {
+                        visible: !parent.fits;
+                        width: parent.width;
+                        text: row.text;
+                        color: root.light;
+                        font-size: 14px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if row.kind == "past" || row.kind == "next" || row.kind == "meta": Text {
+                    width: parent.width;
+                    text: row.text;
+                    color: root.ink;
+                    opacity: row.kind == "next" ? 0.72 : 0.42;
+                    font-size: row.kind == "meta" ? 11px : 13px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// The Music view: cover with a glow in the song's colour, the song, its progress and the
+// controls; or why there is nothing to show.
+export component MusicPanel inherits Rectangle {
+    in property <MusicView> m;
+    in property <color> ink;
+    in property <color> light;
+    in property <color> on-light;
+    in property <bool> mascot;
+    // Keby sits in the corner: the title leaves room for him.
+    in property <bool> keby-home;
+    in property <string> mood: "hmm";
+    in property <bool> moving;
+    callback control(string);
+    callback action();
+    callback toggle-lyrics();
+
+    property <length> player-w: (root.m.lyrics-enabled && root.m.lyrics-open) ? max(180px, root.width - root.m.lyrics-width) : root.width;
+    // The cover follows the player column: up to 180 px, a little under half its width.
+    property <length> cs: max(64px, min(180px, min(root.height, root.player-w * 0.42)));
+    property <length> pb: max(28px, min(34px, root.height * 0.18));
+    property <length> pp: max(36px, min(46px, root.height * 0.24));
+
+    if root.m.state == "playing": Rectangle {
+        Rectangle {
+            x: 0px;
+            y: (parent.height - root.cs) / 2;
+            width: root.cs;
+            height: root.cs;
+            Rectangle {
+                x: -root.cs * 0.3;
+                y: -root.cs * 0.3;
+                width: root.cs * 1.6;
+                height: root.cs * 1.6;
+                background: @radial-gradient(circle, root.light.with-alpha(0.34) 0%, root.light.with-alpha(0) 70%);
+            }
+            Cover {
+                width: parent.width;
+                height: parent.height;
+                corner: 16px;
+                ink: root.ink;
+                source: root.m.cover;
+                has-cover: root.m.has-cover;
+            }
+        }
+        Rectangle {
+            x: root.cs + 16px;
+            width: root.player-w - root.cs - 16px;
+            height: parent.height;
+
+            VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 4px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    padding-right: (root.keby-home && !root.m.lyrics-open) ? 68px : 0px;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.m.title;
+                            color: root.ink;
+                            font-size: max(14px, min(18px, root.height * 0.07));
+                            font-weight: 600;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        if root.m.lyrics-enabled: Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 14px;
+                            background: root.m.lyrics-open
+                                ? root.light.with-alpha(0.22)
+                                : (lyr-area.has-hover ? root.ink.with-alpha(0.1) : transparent);
+                            opacity: (root.m.lyrics-open || lyr-area.has-hover) ? 1 : 0.6;
+                            accessible-role: button;
+                            accessible-label: root.m.l-lyrics-toggle;
+                            accessible-action-default => { root.toggle-lyrics(); }
+                            Path {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: 16px;
+                                height: 16px;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: "M4 6h11M4 11h11M4 16h7M19 13v6M16 19a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0";
+                                stroke: root.m.lyrics-open ? root.light : root.ink;
+                                stroke-width: 2px;
+                                stroke-line-cap: round;
+                                stroke-line-join: round;
+                            }
+                            lyr-area := TouchArea {
+                                clicked => { root.toggle-lyrics(); }
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.m.artist-line;
+                        color: root.ink;
+                        opacity: 0.6;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+                }
+                if root.m.has-duration: HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        width: 40px;
+                        text: root.m.position;
+                        color: root.ink;
+                        opacity: 0.8;
+                        font-size: max(11px, min(13px, root.height * 0.064));
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            height: 5px;
+                            border-radius: 2.5px;
+                            background: root.ink.with-alpha(0.15);
+                            clip: true;
+                            Rectangle {
+                                x: 0px;
+                                width: parent.width * clamp(root.m.progress, 0, 1);
+                                background: root.light;
+                            }
+                        }
+                    }
+                    Text {
+                        width: 40px;
+                        text: root.m.remaining;
+                        color: root.ink;
+                        opacity: 0.6;
+                        font-size: max(11px, min(13px, root.height * 0.064));
+                        font-weight: 500;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 4px;
+                    Rectangle {
+                        width: root.pb;
+                        height: root.pp;
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            width: root.pb;
+                            height: root.pb;
+                            icon: "M5 5h2.2v14H5zM19 6.2v11.6a1 1 0 0 1-1.55.83L8.6 13a1.2 1.2 0 0 1 0-2l8.85-5.63A1 1 0 0 1 19 6.2z";
+                            label: root.m.l-prev;
+                            ink: root.ink;
+                            active: root.m.can-prev;
+                            clicked => { root.control("previous"); }
+                        }
+                    }
+                    PlayButton {
+                        width: root.pp;
+                        height: root.pp;
+                        playing: root.m.playing;
+                        label: root.m.l-toggle;
+                        fill: root.light;
+                        glyph-color: root.on-light;
+                        active: root.m.can-toggle;
+                        clicked => { root.control("toggle"); }
+                    }
+                    Rectangle {
+                        width: root.pb;
+                        height: root.pp;
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            width: root.pb;
+                            height: root.pb;
+                            icon: "M16.8 5H19v14h-2.2zM5 6.2v11.6a1 1 0 0 0 1.55.83L15.4 13a1.2 1.2 0 0 0 0-2L6.55 5.37A1 1 0 0 0 5 6.2z";
+                            label: root.m.l-next;
+                            ink: root.ink;
+                            active: root.m.can-next;
+                            clicked => { root.control("next"); }
+                        }
+                    }
+                }
+                if root.m.error != "": Text {
+                    text: root.m.error;
+                    color: #f87171;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+        }
+        if root.m.lyrics-enabled && root.m.lyrics-open: Rectangle {
+            x: root.player-w + 16px;
+            y: 0px;
+            width: max(0px, root.width - root.player-w - 16px);
+            height: parent.height;
+            Rectangle {
+                x: -8px;
+                y: 4px;
+                width: 1px;
+                height: parent.height - 8px;
+                background: root.ink.with-alpha(0.1);
+            }
+            FullLyrics {
+                width: parent.width;
+                height: parent.height;
+                m: root.m;
+                ink: root.ink;
+                light: root.light;
+            }
+        }
+    }
+
+    if root.m.state == "looking": Text {
+        x: 0px;
+        y: 0px;
+        text: root.m.empty-title;
+        color: root.ink;
+        opacity: 0.4;
+        font-size: 12px;
+    }
+
+    if root.m.state == "off" || root.m.state == "nothing": Rectangle {
+        border-width: 1px;
+        border-color: root.ink.with-alpha(0.15);
+        border-radius: 16px;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            padding-left: 16px;
+            padding-right: 16px;
+            if root.mascot: Rectangle {
+                height: 56px;
+                Lamp {
+                    x: (parent.width - self.width) / 2;
+                    size: 56px;
+                    mood: root.mood;
+                    light: root.light;
+                    text-color: root.ink;
+                }
+            }
+            Text {
+                text: root.m.empty-title;
+                color: root.ink;
+                opacity: 0.6;
+                font-size: 14px;
+                horizontal-alignment: center;
+            }
+            if root.m.empty-hint != "": Text {
+                text: root.m.empty-hint;
+                color: root.ink;
+                opacity: 0.5;
+                font-size: 12px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if root.m.empty-action != "": Rectangle {
+                height: 28px;
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    width: action-label.preferred-width + 24px;
+                    border-radius: 14px;
+                    background: action-area.has-hover ? root.ink.with-alpha(0.12) : root.ink.with-alpha(0.06);
+                    action-label := Text {
+                        text: root.m.empty-action;
+                        color: root.ink;
+                        font-size: 12px;
+                    }
+                    action-area := TouchArea {
+                        clicked => { root.action(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component RailItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> end;
+    in property <color> ink;
+    in property <color> light;
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: root.active ? root.light.with-alpha(0.22) : (area.has-hover ? root.ink.with-alpha(0.12) : transparent);
+    opacity: (root.active || area.has-hover) ? 1 : 0.6;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: root.active ? root.light : root.ink;
+        stroke-width: 1.8px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    // The name, under the icon while the pointer is on it; the last icon's right-aligns so it
+    // isn't cut off.
+    Rectangle {
+        visible: area.has-hover;
+        x: root.end ? root.width - self.width : (root.width - self.width) / 2;
+        y: root.height + 6px;
+        width: tip.preferred-width + 20px;
+        height: tip.preferred-height + 8px;
+        border-radius: self.height / 2;
+        background: #241a2a;
+        tip := Text {
+            text: root.label;
+            color: #f7eef6;
+            font-size: 12px;
+            font-weight: 500;
+        }
+    }
+}
+
+// The row of icons at the top of the expanded panel: the views, then Settings.
+export component Rail inherits Rectangle {
+    in property <[RailTab]> tabs;
+    in property <int> tab;
+    in property <string> settings-label;
+    in property <color> ink;
+    in property <color> light;
+    callback picked(int);
+    callback open-settings();
+
+    height: 28px;
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: 2px;
+        for t in root.tabs: RailItem {
+            icon: t.icon;
+            label: t.label;
+            active: t.id == root.tab;
+            ink: root.ink;
+            light: root.light;
+            clicked => { root.picked(t.id); }
+        }
+        Rectangle {
+            width: 8px;
+            Rectangle {
+                x: 3.5px;
+                y: (parent.height - self.height) / 2;
+                width: 1px;
+                height: 16px;
+                background: root.ink.with-alpha(0.18);
+            }
+        }
+        RailItem {
+            icon: "M4 7h10M18 7h2M4 17h4M12 17h8M14 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M8 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0";
+            label: root.settings-label;
+            end: true;
+            ink: root.ink;
+            light: root.light;
+            clicked => { root.open-settings(); }
+        }
+    }
+}

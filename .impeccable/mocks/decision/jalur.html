@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>Jalur</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{width:1440px;height:900px;overflow:hidden;background:#3a3d44;font-family:Bahnschrift,"Segoe UI",sans-serif;color:#fff}
+.panel{position:absolute;left:330px;top:0;width:760px;height:380px;border-radius:0 0 28px 28px;background:#e5352b;overflow:hidden;box-shadow:0 22px 44px #0007;display:grid;grid-template-columns:300px 1fr}
+.cover{background:#7c1712;display:grid;place-items:center}.cover span{font-size:150px;font-weight:700;color:#ffffff30}
+.info{padding:32px 36px}.line{display:inline-flex;align-items:center;gap:10px;font-size:24px;font-weight:600;background:#fff;color:#e5352b;padding:4px 14px;border-radius:6px}
+h1{font-size:64px;line-height:1;font-weight:700;margin-top:18px}.art{font-size:28px;margin-top:6px}
+.bar{height:8px;background:#ffffff4d;margin-top:36px}.bar i{display:block;width:42%;height:100%;background:#fff}
+.ctl{display:flex;gap:30px;align-items:center;margin-top:22px;font-size:32px}.ctl b{display:grid;place-items:center;width:68px;height:68px;border-radius:50%;background:#fff;color:#e5352b}
+.rail{position:absolute;left:1112px;top:16px;width:64px;height:350px}
+.rail:before{content:"";position:absolute;left:29px;top:10px;bottom:10px;width:6px;background:linear-gradient(#e5352b 0 20%,#f6c200 20% 40%,#00a06a 40% 60%,#2b6bff 60% 80%,#b24bd6 80%)}
+.st{position:absolute;left:18px;width:28px;height:28px;border-radius:50%;background:#fff;border:6px solid var(--c)}
+.st.on{left:6px;width:52px;height:52px;border-width:9px;background:#0d1b3d}
+.set{position:absolute;left:220px;top:420px;width:1000px;height:450px;border-radius:8px;background:#0d1b3d;overflow:hidden;box-shadow:0 18px 40px #0006}
+.top{display:flex;gap:6px;background:#091430;padding:18px 24px;font-size:24px;font-weight:600}.top span{padding:6px 16px;border-radius:6px;color:#b9c3dc}.top b{padding:6px 16px;border-radius:6px;background:#f6c200;color:#0d1b3d}
+.main{padding:24px 40px}.main h2{font-size:40px;font-weight:700;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-top:2px solid #ffffff22;font-size:25px}
+.sw{width:58px;height:30px;border-radius:15px;background:#f6c200;position:relative}.sw:after{content:"";position:absolute;right:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#0d1b3d}
+.seg{display:flex;font-size:24px;font-weight:600;border:2px solid #ffffff55;border-radius:6px;overflow:hidden}.seg span{padding:4px 20px}.seg b{padding:4px 20px;background:#f6c200;color:#0d1b3d}
+</style></head><body>
+<section class="panel"><div class="cover"><span>S7</span></div><div class="info"><span class="line">L1 · Musik</span><h1>Dan…</h1><div class="art">Sheila on 7</div><div class="bar"><i></i></div><div class="ctl"><span>|◂</span><b>❙❙</b><span>▸|</span></div></div></section>
+<nav class="rail"><span class="st on" style="top:0;--c:#e5352b"></span><span class="st" style="top:72px;--c:#f6c200"></span><span class="st" style="top:136px;--c:#00a06a"></span><span class="st" style="top:200px;--c:#2b6bff"></span><span class="st" style="top:264px;--c:#b24bd6"></span></nav>
+<section class="set"><div class="top"><b>Tampilan</b><span>Perilaku</span><span>Shortcut</span><span>Musik</span><span>Cuaca</span><span>Clipboard</span><span>Tentang</span></div>
+<div class="main"><h2>Tampilan</h2><div class="row"><span>Versi tampilan</span><div class="seg"><span>V1</span><b>V2</b></div></div><div class="row"><span>Ikut warna lagu</span><div class="sw"></div></div><div class="row"><span>Maskot Keby</span><div class="sw"></div></div></div></section>
+</body></html>

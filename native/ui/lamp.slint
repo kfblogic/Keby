@@ -1,0 +1,166 @@
+// Keby the night-light, V2. Port of src/v2/KebyLamp.tsx: the same body and face paths in the
+// same 48x56 viewBox. Faces so far: idle, sleep, vibe (music) and hmm.
+//
+// No endless animation (bob, breathing): a looping animation keeps the event loop at 60 fps.
+// The blink is a timer toggle and the eyes glide for 140 ms only when the cursor moves.
+export component Lamp inherits Rectangle {
+    in property <length> size: 32px;
+    in property <string> mood: "idle";
+    in property <color> light: #717df4;
+    in property <color> ink: #2a1830;
+    in property <color> text-color: #f7eef6;
+    // Eye offset in viewBox units (from the cursor, see island.rs).
+    in property <float> look-x: 0;
+    in property <float> look-y: 0;
+
+    property <length> u: root.size / 56;
+    property <length> ox: (root.size - 48 * root.u) / 2;
+    property <bool> asleep: root.mood == "sleep";
+    property <bool> blink: false;
+    property <bool> vibe: root.mood == "vibe";
+    property <bool> hmm: root.mood == "hmm";
+
+    width: root.size;
+    height: root.size;
+
+    Timer {
+        interval: 4400ms;
+        running: !root.asleep;
+        triggered => { root.blink = true; }
+    }
+    Timer {
+        interval: 130ms;
+        running: root.blink;
+        triggered => { root.blink = false; }
+    }
+
+    Path {
+        x: root.ox;
+        width: 48 * root.u;
+        height: 56 * root.u;
+        viewbox-x: 8;
+        viewbox-y: 3;
+        viewbox-width: 48;
+        viewbox-height: 56;
+        commands: "M12 34C12 26 14 21 17 18C14 13 16 7 21 7C25 7 27 10 28 13C30.5 12.4 33.5 12.4 36 13C37 10 39 7 43 7C48 7 50 13 47 18C50 21 52 26 52 34C52 47 44 56 32 56C20 56 12 47 12 34Z";
+        fill: @radial-gradient(circle, #ffffff 0%, root.light.mix(#ffffff, 0.5) 38%, root.light 100%);
+    }
+    // Shine
+    Path {
+        x: root.ox;
+        width: 48 * root.u;
+        height: 56 * root.u;
+        viewbox-x: 8;
+        viewbox-y: 3;
+        viewbox-width: 48;
+        viewbox-height: 56;
+        commands: "M19 15c1-3 4-4 6-3M41 13c2 0 4 1 5 3";
+        stroke: #ffffffb3;
+        stroke-width: 2 * root.u;
+        stroke-line-cap: round;
+    }
+    // Cheeks
+    Path {
+        visible: root.mood != "hmm";
+        x: root.ox;
+        width: 48 * root.u;
+        height: 56 * root.u;
+        viewbox-x: 8;
+        viewbox-y: 3;
+        viewbox-width: 48;
+        viewbox-height: 56;
+        commands: "M15.9 40A3.6 2.3 0 1 0 23.1 40A3.6 2.3 0 1 0 15.9 40ZM40.9 40A3.6 2.3 0 1 0 48.1 40A3.6 2.3 0 1 0 40.9 40Z";
+        fill: #ff8fb1bf;
+    }
+
+    // Headphones (vibe): the band and the two pads.
+    Path {
+        visible: root.vibe;
+        x: root.ox;
+        width: 48 * root.u;
+        height: 56 * root.u;
+        viewbox-x: 8;
+        viewbox-y: 3;
+        viewbox-width: 48;
+        viewbox-height: 56;
+        commands: "M11 31C11 8 53 8 53 31";
+        stroke: root.ink;
+        stroke-width: 3 * root.u;
+    }
+    for px in [7, 49]: Rectangle {
+        visible: root.vibe;
+        x: root.ox + (px - 8) * root.u;
+        y: (27 - 3) * root.u;
+        width: 8 * root.u;
+        height: 13 * root.u;
+        border-radius: 4 * root.u;
+        background: root.ink;
+    }
+
+    // Eyes: they glide toward the cursor.
+    eyes := Rectangle {
+        x: (root.look-x + (root.hmm ? 2 : 0)) * root.u;
+        y: (root.look-y - (root.hmm ? 2 : 0)) * root.u;
+        animate x { duration: 140ms; easing: ease-out; }
+        animate y { duration: 140ms; easing: ease-out; }
+
+        for cx in [25, 39]: Rectangle {
+            visible: !root.asleep;
+            x: root.ox + (cx - 8 - 3.5) * root.u;
+            y: (32 - 3) * root.u - self.height / 2;
+            width: 7 * root.u;
+            height: root.blink ? 0.96 * root.u : 12 * root.u;
+            border-radius: self.width / 2;
+            background: root.ink;
+            Rectangle {
+                visible: !root.blink;
+                x: 3.5 * root.u + 1.4 * root.u - 1.2 * root.u;
+                y: parent.height / 2 - 3 * root.u - 1.2 * root.u;
+                width: 2.4 * root.u;
+                height: 2.4 * root.u;
+                border-radius: self.width / 2;
+                background: #ffffff;
+            }
+        }
+        // Asleep: two closed arcs.
+        Path {
+            visible: root.asleep;
+            x: root.ox;
+            width: 48 * root.u;
+            height: 56 * root.u;
+            viewbox-x: 8;
+            viewbox-y: 3;
+            viewbox-width: 48;
+            viewbox-height: 56;
+            commands: "M21 31q4 3.5 8 0M35 31q4 3.5 8 0";
+            stroke: root.ink;
+            stroke-width: 2.6 * root.u;
+            stroke-line-cap: round;
+        }
+    }
+
+    // Mouth: a small smile, or a yawn asleep.
+    Path {
+        x: root.ox;
+        width: 48 * root.u;
+        height: 56 * root.u;
+        viewbox-x: 8;
+        viewbox-y: 3;
+        viewbox-width: 48;
+        viewbox-height: 56;
+        commands: root.asleep ? "M30.2 43.5A1.8 1.4 0 1 0 33.8 43.5A1.8 1.4 0 1 0 30.2 43.5Z" : root.vibe ? "M27 40.5h10c0 4.5-2.4 6.5-5 6.5s-5-2-5-6.5z" : root.hmm ? "M29.5 44h5" : "M29 42q3 2.4 6 0";
+        fill: (root.asleep || root.vibe) ? root.ink : transparent;
+        stroke: (root.asleep || root.vibe) ? transparent : root.ink;
+        stroke-width: 2.2 * root.u;
+        stroke-line-cap: round;
+    }
+    Text {
+        visible: root.asleep;
+        x: root.ox + (50 - 8) * root.u;
+        y: (14 - 3 - 10) * root.u;
+        text: "z";
+        font-size: 12 * root.u;
+        font-weight: 800;
+        color: root.text-color;
+    }
+}

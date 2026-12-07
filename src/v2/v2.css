@@ -1,0 +1,165 @@
+/* Keby V2. Everything is scoped to [data-ui="v2"]: V1 never sees these rules. */
+@font-face { font-family: "Keby Rounded"; font-weight: 400; font-display: swap; src: url(./fonts/rounded-400.woff2) format("woff2"); }
+@font-face { font-family: "Keby Rounded"; font-weight: 500; font-display: swap; src: url(./fonts/rounded-500.woff2) format("woff2"); }
+@font-face { font-family: "Keby Rounded"; font-weight: 700; font-display: swap; src: url(./fonts/rounded-700.woff2) format("woff2"); }
+@font-face { font-family: "Keby Rounded"; font-weight: 800; font-display: swap; src: url(./fonts/rounded-800.woff2) format("woff2"); }
+
+[data-ui="v2"] {
+  --spring: cubic-bezier(0.3, 1.25, 0.5, 1);
+  --press: cubic-bezier(0.3, 1.7, 0.5, 1);
+  --on-tint: #1d1020;
+  font-family: "Keby Rounded", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+[data-ui="v2"][data-theme="light"] { --on-tint: #fff; }
+
+/* The room: flat ground (lampGround makes both stops equal), one pool of light from Keby. */
+[data-ui="v2"] .island-shadow { transition-timing-function: var(--spring) !important; --lift: 0 12px 38px rgb(0 0 0 / 0.45); }
+[data-ui="v2"] .island-fill:not(.island-glass) { background: var(--c1); box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.07), var(--lift, 0 0 transparent); }
+[data-ui="v2"] .island-fill { position: relative; }
+[data-ui="v2"] .island-fill::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(var(--spill-w, 240px) var(--spill-h, 200px) at var(--sx, 50%) var(--sy, 0), rgb(var(--tint) / 0.34), transparent 72%);
+  animation: lamp-breathe 3.6s ease-in-out infinite;
+}
+[data-ui="v2"] .island-fill > * { position: relative; }
+@keyframes lamp-breathe { 50% { opacity: 0.68; } }
+[data-ui="v2"][data-theme="light"] .island-fill::before {
+  animation: none;
+  background: radial-gradient(var(--spill-w, 240px) var(--spill-h, 200px) at var(--sx, 50%) var(--sy, 0), rgb(var(--lamp) / 0.4), transparent 72%);
+}
+
+/* Ink: plum-tinted, never pure, and quiet text stays readable (the shared views dim by opacity, often nested). */
+[data-ui="v2"] .text-white { color: #f7eef6; }
+[data-ui="v2"] .text-black { color: #241a2a; }
+[data-ui="v2"] .opacity-30 { opacity: 0.55; }
+[data-ui="v2"] .opacity-40 { opacity: 0.62; }
+[data-ui="v2"] .opacity-50 { opacity: 0.68; }
+[data-ui="v2"] .opacity-60 { opacity: 0.74; }
+[data-ui="v2"] input::placeholder { color: currentColor; opacity: 0.72; }
+[data-ui="v2"][data-theme="light"] .opacity-30 { opacity: 0.64; }
+[data-ui="v2"][data-theme="light"] .opacity-40 { opacity: 0.7; }
+[data-ui="v2"][data-theme="light"] .opacity-50 { opacity: 0.76; }
+[data-ui="v2"][data-theme="light"] .opacity-60 { opacity: 0.82; }
+[data-ui="v2"][data-theme="light"] input::placeholder { opacity: 0.82; }
+[data-ui="v2"] ::selection { background: rgb(var(--tint) / 0.45); }
+
+[data-ui="v2"] .lyrics-full .lyric-past { opacity: 0.55; }
+[data-ui="v2"] .lyrics-full .lyric-line { opacity: 0.72; }
+[data-ui="v2"] .btn-danger { color: #1d1020; }
+
+/* One colour in the room. */
+[data-ui="v2"] .text-sky-400 { color: rgb(var(--tint)); }
+
+/* Less furniture: no boxes around empty states or forecast days (the drop zone keeps its frame). */
+[data-ui="v2"] .border-dashed:not(.border-2, .drop-frame) { border-color: transparent; }
+[data-ui="v2"] .weather-day { background: none; }
+[data-ui="v2"] .notice-head { display: flex; flex-direction: column-reverse; }
+[data-ui="v2"] .cal-day { justify-self: center; align-self: center; height: min(100%, 40px); aspect-ratio: 1; }
+
+/* Keby. */
+[data-ui="v2"] .lamp { filter: drop-shadow(0 0 7px rgb(var(--tint) / 0.75)); color: rgb(var(--tint)); }
+[data-ui="v2"] .lamp-body { transform-origin: 50% 90%; animation: lamp-bob 3.6s ease-in-out infinite; }
+[data-ui="v2"] .lamp-look { transform: translate(var(--lx, 0), var(--ly, 0)); transition: transform 140ms ease-out; }
+[data-ui="v2"] .lamp-blink { transform-box: fill-box; transform-origin: center; animation: lamp-blink 4.4s infinite; }
+[data-ui="v2"] .lamp-vibe .lamp-body { animation: lamp-sway 0.52s ease-in-out infinite alternate; }
+[data-ui="v2"] .lamp-yay .lamp-body { animation: lamp-hop 0.6s var(--spring) infinite alternate; }
+[data-ui="v2"] .lamp-whoa .lamp-body { animation: lamp-pop 0.45s ease-out; }
+[data-ui="v2"] .lamp-sleep .lamp-body, [data-ui="v2"] .lamp-oops .lamp-body { animation-duration: 5.2s; }
+[data-ui="v2"] .lamp-z { animation: lamp-z 2.4s ease-out infinite; }
+@keyframes lamp-bob { 50% { transform: scale(1.025, 0.975); } }
+@keyframes lamp-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.08); } }
+@keyframes lamp-sway { from { transform: rotate(-6deg) scale(1, 0.97); } to { transform: rotate(6deg); } }
+@keyframes lamp-hop { to { transform: translateY(-4px) scale(0.98, 1.04); } }
+@keyframes lamp-pop { 40% { transform: scale(1.14); } }
+@keyframes lamp-z { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(5px, -8px); } }
+[data-ui="v2"] .lamp-yawn { transform-box: fill-box; transform-origin: center; animation: lamp-yawn 1.8s ease-in-out 1 both; }
+@keyframes lamp-yawn { 0%, 100% { transform: scale(1); } 35%, 65% { transform: scale(2.6, 3.6); } }
+[data-ui="v2"] .lamp-home { position: absolute; right: 12px; top: 8px; z-index: 1; pointer-events: none; }
+/* Keby's dark bay at the end of the nav row, so he is always on a dark surface. */
+[data-ui="v2"] .lamp-rail {
+  margin-left: auto; display: grid; place-items: center; width: 40px; height: 28px; flex: none; pointer-events: none;
+  border-radius: 14px; background: var(--c1);
+}
+/* An empty panel holds Keby itself, so he isn't in the nav too, and the light follows him. */
+[data-ui="v2"] .lamp-spot { display: block; }
+[data-ui="v2"]:has(.lamp-spot) .lamp-rail { display: none; }
+[data-ui="v2"]:has(.lamp-spot) .island-fill { --sx: 50%; --sy: 38%; --spill-w: 260px; --spill-h: 170px; }
+[data-ui="v2"] .np-keby { width: 32px; height: 32px; }
+[data-ui="v2"] .lamp-lane { display: flex; flex: 1; min-width: 0; align-items: center; }
+/* Title and artist leave room for Keby in the corner. */
+[data-ui="v2"] .music-view > .flex-1 > .min-w-0:first-child { padding-right: 68px; }
+
+/* Rubbery controls: squash on press, spring back. */
+[data-ui="v2"] button { transition: transform 240ms var(--press), background-color 160ms, opacity 160ms, color 160ms; }
+[data-ui="v2"] button:active:not(:disabled) { transform: scale(0.92, 0.86); transition-duration: 70ms; }
+[data-ui="v2"] .music-play {
+  background: rgb(var(--tint));
+  box-shadow: 0 6px 16px rgb(var(--tint) / 0.42), inset 0 2px 2px rgb(255 255 255 / 0.45), inset 0 -3px 5px rgb(0 0 0 / 0.18);
+}
+[data-ui="v2"] .play-ink { color: var(--on-tint); }
+[data-ui="v2"] .island-range::-webkit-slider-thumb { box-shadow: 0 1px 4px rgb(0 0 0 / 0.5), inset 0 1px 1px rgb(255 255 255 / 0.6); }
+[data-ui="v2"] .cover-glow { background: rgb(var(--tint) / 0.4); filter: blur(16px); }
+[data-ui="v2"] .task-check svg { stroke: var(--on-tint); }
+
+/* Tint means "you can press this": the actions the shared views draw as pale pills go solid here. */
+[data-ui="v2"] button.bg-\[rgb\(var\(--tint\)\/0\.2\)\], [data-ui="v2"] button.bg-\[rgb\(var\(--tint\)\/0\.25\)\][aria-pressed="true"] {
+  background: rgb(var(--tint)); color: var(--on-tint); font-weight: 700;
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.35);
+}
+[data-ui="v2"] button.bg-\[rgb\(var\(--tint\)\/0\.2\)\]:hover { background: rgb(var(--tint)); transform: scale(1.04); }
+[data-ui="v2"] .stage { --sx: 34px; --sy: 22px; --spill-w: 110px; --spill-h: 60px; }
+[data-ui="v2"] input { caret-color: rgb(var(--tint)); }
+
+/* Nav row. */
+[data-ui="v2"] .rail-label { background: #241a2a; color: #f7eef6; }
+[data-ui="v2"] .rail-item { transition: transform 240ms var(--press), opacity 140ms, background-color 140ms, color 140ms; }
+[data-ui="v2"] .rail-item:hover { transform: scale(1.1); }
+[data-ui="v2"] .rail-active { background: rgb(var(--tint) / 0.22); }
+
+/* Settings: the same room, as a window. */
+[data-ui="v2"].settings {
+  --sidebar: #17121f; --pane: #1c1626; --card: rgb(255 255 255 / 0.045); --card-line: transparent;
+  --sep: rgb(255 255 255 / 0.08); --field: rgb(255 255 255 / 0.08); --field-line: transparent;
+  --text: #f7eef6; --muted: #b5a8ba; --faint: #94889a;
+  --blue: rgb(var(--tint)); --select: rgb(var(--tint));
+  accent-color: rgb(var(--tint));
+  font-family: "Keby Rounded", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+[data-ui="v2"].settings ::selection { background: rgb(var(--tint) / 0.45); color: #fff; }
+[data-ui="v2"].settings :focus-visible { outline: 2px solid rgb(var(--tint)); outline-offset: 2px; }
+[data-ui="v2"] .sidebar { border-right: 0; background: radial-gradient(108px 120px at 66% 26px, rgb(var(--tint) / 0.3), transparent 72%), #17121f; }
+[data-ui="v2"] .sidebar-top { justify-content: space-between; }
+[data-ui="v2"] .brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; }
+[data-ui="v2"] .pane-head { border-bottom: 0; }
+[data-ui="v2"] .pane-head h1 { flex: 1; font-size: 22px; font-weight: 800; }
+[data-ui="v2"] .search input { height: 32px; border-radius: 16px; }
+[data-ui="v2"] .search svg { top: 9px; left: 11px; }
+[data-ui="v2"] .search input { padding-left: 32px; }
+[data-ui="v2"] .search input:focus { outline: 2px solid rgb(var(--tint)); border-color: transparent; }
+[data-ui="v2"] .nav-group { font-weight: 700; }
+[data-ui="v2"] .nav-item { height: 34px; border-radius: 14px; }
+[data-ui="v2"] .nav-item:hover { transform: translateX(2px); background: rgb(255 255 255 / 0.06); }
+[data-ui="v2"] .nav-item[aria-current="page"], [data-ui="v2"] .nav-item[aria-current="page"]:hover { background: rgb(var(--tint) / 0.22); color: var(--text); font-weight: 700; }
+[data-ui="v2"] .nav-item[aria-current="page"] .tile { color: rgb(var(--tint)); }
+[data-ui="v2"] .tile { background: transparent !important; box-shadow: none; color: currentColor; }
+[data-ui="v2"] .tile svg { width: 16px; height: 16px; }
+[data-ui="v2"] .card { border-radius: 18px; }
+[data-ui="v2"] .card-title { font-weight: 700; }
+[data-ui="v2"] .switch { width: 44px; height: 26px; border-radius: 13px; }
+[data-ui="v2"] .switch::after { top: 3px; left: 3px; width: 20px; height: 20px; background: #fff; transition: transform 300ms var(--press); }
+[data-ui="v2"] .switch[aria-checked="true"]::after { transform: translateX(18px); }
+[data-ui="v2"] .segmented { padding: 3px; border-radius: 13px; }
+[data-ui="v2"] .segmented button { height: 26px; border-radius: 10px; }
+[data-ui="v2"] .segmented button[aria-checked="true"] { color: var(--on-tint); font-weight: 700; box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.35); }
+[data-ui="v2"] .range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; }
+[data-ui="v2"] .range::-webkit-slider-thumb { margin-top: -7px; background: #fff; }
+[data-ui="v2"] .btn { height: 30px; padding: 0 14px; border-radius: 15px; }
+[data-ui="v2"] .field { height: 32px; border-radius: 12px; }
+[data-ui="v2"] .field:focus { outline: 2px solid rgb(var(--tint)); border-color: transparent; }
+[data-ui="v2"] .stage { border-radius: 18px; }
+[data-ui="v2"] .tile-thumb, [data-ui="v2"] .preset-swatch { border-radius: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui="v2"] *, [data-ui="v2"] *::before, [data-ui="v2"] *::after { animation: none !important; transition: none !important; }
+}
+[data-ui="v2"] .no-motion *, [data-ui="v2"] .no-motion::before, [data-ui="v2"] .no-motion *::before { animation: none !important; }

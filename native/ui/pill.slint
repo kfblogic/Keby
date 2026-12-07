@@ -1,0 +1,273 @@
+import { Lamp } from "lamp.slint";
+import { MusicView, RailTab, NowPlayingRow, MusicPanel, Rail } from "music.slint";
+
+// Everything about the pill that Settings can change. Rust builds it in one place (island.rs
+// `pill_style`) for both the island and the preview in Settings.
+export struct PillStyle {
+    width: length,
+    height: length,
+    radius: length,
+    head-height: length,
+    // Gap above the pill: 0 for the notch, 8 when floating.
+    top: length,
+    floating: bool,
+    // Auto-hide: the resting pill is a thin tab (no ears, no content).
+    tab: bool,
+    expanded: bool,
+    mascot: bool,
+    ground: color,
+    ink: color,
+    // The lamp's light: the glow behind Keby and the dot.
+    light: color,
+    opacity: float,
+    // Length of the pill's size animation (0 when animations are off).
+    anim: duration,
+    // Liquid glass: see-through, tinted by the island colour (0..1).
+    glass: bool,
+    glass-tint: float,
+    light-theme: bool,
+    // A song plays: the resting pill shows it.
+    playing: bool,
+    // The resting pill's width, and the expanded panel's size: the content is laid out at these.
+    head-width: length,
+    panel-width: length,
+    panel-height: length,
+    // Ink on the accent colour (the play button).
+    on-light: color,
+}
+
+// The island: the pill with its ears, centred at the top of whatever area it fills.
+export component PillView inherits Rectangle {
+    in property <PillStyle> pill;
+    in property <string> mood: "idle";
+    in property <string> date: "";
+    in property <string> time: "";
+    in property <float> look-x: 0;
+    in property <float> look-y: 0;
+    in property <length> ear: 10px;
+    in property <MusicView> music;
+    in property <[RailTab]> tabs;
+    in property <int> tab: 0;
+    in property <string> settings-label;
+    callback tab-picked(int);
+    callback open-settings();
+    callback music-control(string);
+    callback music-action();
+    callback toggle-lyrics();
+
+    // Keby sits in the Music view's corner while a song plays (moves to the rail when lyrics are open so he doesn't cover text).
+    property <bool> keby-home: root.pill.mascot && root.tab == 0 && root.music.state == "playing" && !(root.music.lyrics-enabled && root.music.lyrics-open);
+
+    // The glass's sheen along the top edge.
+    property <color> sheen: root.pill.light-theme ? #ffffff80 : #ffffff29;
+
+    opacity: root.pill.opacity;
+
+    // Concave fillets that blend the notch into the screen's top edge.
+    Path {
+        visible: !root.pill.floating && !root.pill.tab && !root.pill.glass;
+        x: body.x - root.ear;
+        y: 0px;
+        width: root.ear;
+        height: root.ear;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: "M 0 0 L 10 0 L 10 10 A 10 10 0 0 0 0 0 Z";
+        fill: root.pill.ground;
+    }
+    Path {
+        visible: !root.pill.floating && !root.pill.tab && !root.pill.glass;
+        x: body.x + body.width;
+        y: 0px;
+        width: root.ear;
+        height: root.ear;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: "M 10 0 L 0 0 L 0 10 A 10 10 0 0 1 10 0 Z";
+        fill: root.pill.ground;
+    }
+
+    body := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.pill.top;
+        width: root.pill.width;
+        height: root.pill.height;
+        background: root.pill.glass ? #00000000 : root.pill.ground;
+        border-width: root.pill.glass ? 1px : 0px;
+        border-color: root.pill.light-theme ? #ffffff99 : #ffffff38;
+        border-bottom-left-radius: root.pill.radius;
+        border-bottom-right-radius: root.pill.radius;
+        border-top-left-radius: root.pill.floating ? root.pill.radius : 0px;
+        border-top-right-radius: root.pill.floating ? root.pill.radius : 0px;
+        clip: true;
+        // Same curve and length as IslandShape.tsx (ANIM_MS 260).
+        animate width { duration: root.pill.anim; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        animate height { duration: root.pill.anim; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        animate border-bottom-left-radius { duration: root.pill.anim; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        animate border-bottom-right-radius { duration: root.pill.anim; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        animate border-top-left-radius { duration: root.pill.anim; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        animate border-top-right-radius { duration: root.pill.anim; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+
+        // Liquid glass: a see-through fill with a tint, a sheen along the top and a light rim. The
+        // desktop behind is not blurred (as in the WebView version).
+        Rectangle {
+            visible: root.pill.glass;
+            background: root.pill.light-theme ? #ffffff66 : #0e0e1457;
+            Rectangle {
+                background: root.pill.ground.with-alpha(root.pill.glass-tint);
+            }
+            Rectangle {
+                y: 0px;
+                height: parent.height * 0.6;
+                background: @linear-gradient(180deg, root.sheen 0%, #ffffff00 100%);
+            }
+        }
+        // The pool of light from Keby (V2). A circle, not the CSS ellipse, and it does not breathe.
+        Rectangle {
+            x: (root.pill.playing ? root.pill.head-width - 34px : 34px) - 70px;
+            y: 22px - 70px;
+            width: 140px;
+            height: 140px;
+            opacity: (root.pill.expanded || root.pill.tab || !root.pill.mascot) ? 0 : 1;
+            animate opacity { duration: 160ms; }
+            background: @radial-gradient(circle, root.pill.light.with-alpha(0.29) 0%, root.pill.light.with-alpha(0) 70%);
+        }
+
+        // Idle: Keby, a dot, the date and the time.
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: root.pill.head-height;
+            opacity: (root.pill.expanded || root.pill.tab || root.pill.playing) ? 0 : 1;
+            animate opacity { duration: 140ms; delay: 80ms; }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 32px;
+                    Lamp {
+                        visible: root.pill.mascot;
+                        x: 0px;
+                        y: (parent.height - self.height) / 2;
+                        mood: root.mood;
+                        light: root.pill.light;
+                        text-color: root.pill.ink;
+                        look-x: root.look-x;
+                        look-y: root.look-y;
+                    }
+                }
+                Rectangle {
+                    width: 8px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: root.pill.light;
+                    }
+                }
+                Text {
+                    text: root.date;
+                    color: root.pill.ink;
+                    opacity: 0.75;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.time;
+                    color: root.pill.ink;
+                    font-size: 14px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Playing: the song, in place of the idle row.
+        NowPlayingRow {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: root.pill.head-width;
+            height: root.pill.head-height;
+            opacity: (root.pill.playing && !root.pill.expanded && !root.pill.tab) ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 140ms; delay: 80ms; }
+            music: root.music;
+            ink: root.pill.ink;
+            light: root.pill.light;
+            moving: root.pill.anim > 0ms && root.pill.playing && !root.pill.expanded && !root.pill.tab;
+            mascot: root.pill.mascot;
+            mood: root.mood;
+            look-x: root.look-x;
+            look-y: root.look-y;
+        }
+
+        // The expanded panel. It is laid out at its full size and centred, so growing the pill
+        // never squeezes it.
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: root.pill.panel-width;
+            height: root.pill.panel-height;
+            opacity: root.pill.expanded ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 160ms; }
+
+            MusicPanel {
+                x: 16px;
+                y: 46px;
+                width: parent.width - 32px;
+                height: parent.height - 46px - 16px;
+                m: root.music;
+                ink: root.pill.ink;
+                light: root.pill.light;
+                on-light: root.pill.on-light;
+                mascot: root.pill.mascot;
+                keby-home: root.keby-home;
+                moving: root.pill.anim > 0ms && root.pill.expanded;
+                control(action) => { root.music-control(action); }
+                action => { root.music-action(); }
+                toggle-lyrics => { root.toggle-lyrics(); }
+            }
+            // Keby in the corner while a song plays; otherwise at the end of the rail.
+            if root.keby-home: Lamp {
+                x: parent.width - 12px - self.width;
+                y: 8px;
+                size: 64px;
+                mood: root.mood;
+                light: root.pill.light;
+                text-color: root.pill.ink;
+                look-x: root.look-x;
+                look-y: root.look-y;
+            }
+            if root.pill.mascot && !root.keby-home: Lamp {
+                x: parent.width - 16px - 20px - self.width / 2;
+                y: 10px + (28px - self.height) / 2;
+                size: 26px;
+                mood: root.mood;
+                light: root.pill.light;
+                text-color: root.pill.ink;
+                look-x: root.look-x;
+                look-y: root.look-y;
+            }
+            Rail {
+                x: 16px;
+                y: 10px;
+                width: parent.width - 32px;
+                tabs: root.tabs;
+                tab: root.tab;
+                settings-label: root.settings-label;
+                ink: root.pill.ink;
+                light: root.pill.light;
+                picked(id) => { root.tab-picked(id); }
+                open-settings => { root.open-settings(); }
+            }
+        }
+    }
+}

@@ -1,0 +1,52 @@
+import { PillView, PillStyle } from "pill.slint";
+import { MusicView, RailTab } from "music.slint";
+
+// The island window never resizes (same rule as the WebView version): it is as big as the
+// largest panel and the pill animates inside it. Sizes and colours come from Rust (island.rs).
+export component IslandWindow inherits Window {
+    in property <length> win-width: 1130px;
+    in property <length> win-height: 632px;
+    in property <PillStyle> pill;
+    in property <string> mood: "idle";
+    in property <string> date: "";
+    in property <string> time: "";
+    in property <float> look-x: 0;
+    in property <float> look-y: 0;
+    in property <MusicView> music;
+    in property <[RailTab]> tabs;
+    in property <int> tab: 0;
+    in property <string> settings-label;
+    callback tab-picked(int);
+    callback open-settings();
+    callback music-control(string);
+    callback music-action();
+    callback toggle-lyrics();
+
+    title: "Keby Island";
+    default-font-family: "Segoe UI";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: root.win-width;
+    height: root.win-height;
+
+    PillView {
+        width: parent.width;
+        height: parent.height;
+        pill: root.pill;
+        mood: root.mood;
+        date: root.date;
+        time: root.time;
+        look-x: root.look-x;
+        look-y: root.look-y;
+        music: root.music;
+        tabs: root.tabs;
+        tab: root.tab;
+        settings-label: root.settings-label;
+        tab-picked(id) => { root.tab-picked(id); }
+        open-settings => { root.open-settings(); }
+        music-control(action) => { root.music-control(action); }
+        music-action => { root.music-action(); }
+        toggle-lyrics => { root.toggle-lyrics(); }
+    }
+}

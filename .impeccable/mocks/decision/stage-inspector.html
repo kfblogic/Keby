@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Stage + Inspector</title>
+<style>
+:root{--ground:#0b0b0c;--surface:#161618;--line:#ffffff14;--text:#f4f4f5;--muted:#a1a1aa;--accent:#3ddc97}
+*{box-sizing:border-box;margin:0}
+body{width:960px;height:640px;overflow:hidden;background:var(--ground);color:var(--text);font:14px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
+.titlebar{height:32px;display:flex;align-items:center;padding:0 14px;font-size:12px;color:var(--muted)}
+.titlebar b{color:var(--text);margin-right:6px}
+.main{flex:1;display:flex;gap:0;padding:0 0 0 16px}
+.stage{flex:0 0 56%;margin-bottom:16px;border-radius:12px;background:linear-gradient(#2a2a30,#18181b);border:1px solid var(--line);position:relative;overflow:hidden}
+.stage .edge{position:absolute;inset:0 0 auto;height:6px;background:#0f0f11}
+.isl{position:absolute;top:0;left:50%;transform:translateX(-50%);width:280px;height:150px;background:#000;border-radius:0 0 26px 26px;outline:1px dashed #3ddc9788;outline-offset:6px}
+.h{position:absolute;width:12px;height:12px;border-radius:3px;background:#fff;border:2px solid var(--accent)}
+.h.r{right:-13px;top:65px}.h.l{left:-13px;top:65px}.h.b{bottom:-13px;left:134px}
+.dim{position:absolute;top:166px;left:50%;transform:translateX(-50%);font:12px Consolas,monospace;color:var(--accent)}
+.cap{position:absolute;left:14px;bottom:12px;font-size:12px;color:var(--muted)}
+.insp{flex:1;padding:0 16px 16px;display:flex;flex-direction:column}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line)}
+.tab{padding:8px 10px;color:var(--muted);font-size:13px;border-bottom:2px solid transparent}
+.tab.on{color:var(--text);border-color:var(--accent)}
+.group{margin:14px 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
+.field{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;background:var(--surface);border:1px solid var(--line);border-top:0}
+.field:first-of-type{border-top:1px solid var(--line);border-radius:10px 10px 0 0}
+.field.last{border-radius:0 0 10px 10px}
+.num{width:76px;padding:4px 8px;border-radius:6px;background:#0f0f11;border:1px solid var(--line);font:12px Consolas,monospace;text-align:right}
+.seg{display:flex;background:#0f0f11;border:1px solid var(--line);border-radius:8px;padding:2px}
+.seg span{padding:3px 10px;font-size:12px;border-radius:6px;color:var(--muted)}.seg .on{background:#2a2a2f;color:var(--text)}
+</style></head><body>
+<div class="titlebar"><b>Keby Island</b> Settings</div>
+<div class="main">
+  <div class="stage"><div class="edge"></div>
+    <div class="isl"><span class="h l"></span><span class="h r"></span><span class="h b"></span></div>
+    <div class="dim">440 × 220 · drag edges</div>
+    <div class="cap">Expanded preview · drag to resize</div>
+  </div>
+  <div class="insp">
+    <div class="tabs"><div class="tab on">Island</div><div class="tab">Behavior</div><div class="tab">Keys</div><div class="tab">Integrations</div></div>
+    <div class="group">Compact</div>
+    <div class="field"><span>Width</span><span class="num">220</span></div>
+    <div class="field last"><span>Height</span><span class="num">44</span></div>
+    <div class="group">Expanded</div>
+    <div class="field"><span>Width</span><span class="num">440</span></div>
+    <div class="field"><span>Height</span><span class="num">220</span></div>
+    <div class="field last"><span>Radius</span><span class="num">24</span></div>
+    <div class="group">Look</div>
+    <div class="field"><span>Opacity</span><span class="num">100%</span></div>
+    <div class="field last"><span>Theme</span><div class="seg"><span class="on">Dark</span><span>Light</span></div></div>
+  </div>
+</div>
+</body></html>
