@@ -1,9 +1,5 @@
-node_modules/
-dist/
-src-tauri/target/
-src-tauri/gen/
 *.log
-src-tauri/packaging/cert/
-src-tauri/packaging/out/
-
 native/target/
+native/packaging/cert/
+native/packaging/out/
+native/packaging/dist/

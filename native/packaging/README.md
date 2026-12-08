@@ -14,7 +14,7 @@ Why:
 - **Rust + `cargo-packager`**: `cargo install cargo-packager --locked`
 - **Windows SDK** (`makeappx.exe`, `makepri.exe`, `signtool.exe`) — used by `build-sparse.ps1`
 - **Minisign** (`minisign.exe` in `PATH`) — signs the NSIS setup `.exe` using `~/.tauri/keby.key` (same public key embedded in `native/src/updater.rs`)
-- **GitHub CLI** (`gh`) — publishes releases to `kfblogic/keby-island-releases`
+- **GitHub CLI** (`gh`) — publishes releases to `kfblogic/Keby`
 
 ## Usage
 
@@ -33,9 +33,3 @@ Why:
    ```powershell
    powershell -ExecutionPolicy Bypass -File native\packaging\release.ps1 -Notes "Release notes"
    ```
-
-## Feature 17 (Cutover) Checklist
-
-When `src-tauri/` is removed:
-- Move `src-tauri/icons/` to `native/icons/` (or repo root `icons/`).
-- Rename binary in `native/Cargo.toml` to `keby-island`, update `Packager.toml` (`name`, `binaries[0].path`, `icons`, `nsis.*`), and update `native/packaging/sparse/AppxManifest.xml` (`Executable="keby-island.exe"`).

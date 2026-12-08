@@ -6,8 +6,7 @@ AI agent: baca [`AGENTS.md`](../AGENTS.md) dulu. Aturan di sana (satu fitur → 
 
 - MSVC C++ Build Tools + Windows SDK
 - Rust toolchain `stable-msvc` (minimal 1.89)
-- Node.js 22 atau lebih baru
-- WebView2 (bawaan Windows 11)
+- Opsional untuk rilis: `cargo-packager` (`cargo install cargo-packager --locked`), `minisign`, dan GitHub CLI (`gh`)
 
 Perintah instalasinya ada di [README → Prasyarat](../README.md#prasyarat-windows-1011).
 
@@ -15,19 +14,20 @@ Perintah instalasinya ada di [README → Prasyarat](../README.md#prasyarat-windo
 
 | Perintah | Fungsi | Siapa yang menjalankan |
 |---|---|---|
-| `npm install` | Pasang dependency | Siapa saja |
-| `npm test` | Test frontend (Vitest) | Agent, setiap selesai satu fitur |
-| `npm run build` | `tsc --noEmit` + build Vite | Agent, setiap selesai satu fitur |
-| `cargo test --lib` (di `src-tauri`, dengan `CARGO_TARGET_DIR` terpisah) | Test backend | Agent, setiap selesai satu fitur |
-| `npm run tauri dev` | Jalankan app (hot reload) | **User saja** |
-| `npm run tauri build` | Buat installer NSIS | **User saja** |
+| `cargo test --manifest-path native/Cargo.toml` (dengan `CARGO_TARGET_DIR` terpisah) | Test unit & integrasi Rust | Agent, setiap selesai satu fitur |
+| `RUSTFLAGS="-D warnings" cargo check --manifest-path native/Cargo.toml --tests` | Cek kompilasi + Slint tanpa warning | Agent, setiap selesai satu fitur |
+| `KEBY_RENDER_OUT=<dir> cargo test --manifest-path native/Cargo.toml render -- --ignored` | Render PNG headless lewat software renderer Slint | Agent (opsional) |
+| `cargo build --release --manifest-path native/Cargo.toml` | Build binary rilis (`native/target/release/keby-island.exe`) | **User saja** |
+| `cargo run --release --manifest-path native/Cargo.toml` | Jalankan Keby Island | **User saja** |
+| `powershell -ExecutionPolicy Bypass -File native\packaging\release.ps1 -Notes "..."` | Build installer NSIS + tanda tangan Minisign + publish ke `kfblogic/Keby` | **User saja** |
 
-Test backend selalu pakai folder target terpisah supaya tidak bentrok dengan `tauri dev` yang sedang jalan:
+Test selalu pakai folder target terpisah supaya tidak bentrok dengan binary yang sedang dijalankan user:
 
 ```powershell
-cd src-tauri
-$env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\Temp\keby-test-target"
-cargo test --lib
+$env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\Temp\keby-native-test"
+cargo test --manifest-path native/Cargo.toml
+$env:RUSTFLAGS = "-D warnings"
+cargo check --manifest-path native/Cargo.toml --tests
 ```
 
 ## Alur kerja banyak fitur
@@ -38,55 +38,29 @@ Ringkasan dari `AGENTS.md` Aturan 1:
 pecah jadi daftar fitur
 └─ untuk tiap fitur, berurutan:
      1. kerjakan fitur itu saja
-     2. npm test + npm run build + cargo test --lib (yang relevan)
+     2. cargo test + cargo check (-D warnings)
      3. gagal? perbaiki sampai lulus, jangan lanjut
      4. laporkan hasil + beri langkah test manual
      5. tunggu konfirmasi user
 ```
 
-Tidak boleh mengerjakan semua fitur dulu baru test di akhir.
-
 ## Menambah fitur
 
-Urutan yang biasa dipakai untuk fitur baru yang punya backend dan tab sendiri:
-
-1. **Backend**: buat `src-tauri/src/<fitur>.rs`. Command memakai `#[tauri::command]` dan mengembalikan `AppResult<T>`.
-2. **Daftarkan** di `src-tauri/src/lib.rs`: `mod <fitur>;`, command di `generate_handler![...]`, dan watcher di `setup` kalau ada. Beri `#[cfg(windows)]` kalau memakai Windows API.
-3. **Windows API baru**: tambah nama fiturnya di daftar `features` crate `windows` dalam `src-tauri/Cargo.toml`.
-4. **Database**: tambah migrasi baru di akhir daftar dalam `db.rs`. Jangan ubah migrasi lama.
-5. **Setting baru**: tambah field di struct `Settings` (`settings.rs`, dengan default + validasi) dan di tipe `Settings` (`src/lib/ipc.ts`). Nama field Rust snake_case, sampai di frontend camelCase.
-6. **IPC**: tambah wrapper bertipe, tipe data, dan nama event di `src/lib/ipc.ts`.
-7. **Teks**: tambah semua teks UI di `src/lib/i18n.ts`, Inggris dan Indonesia.
-8. **UI**: buat `src/<fitur>/<Fitur>.tsx`, pasang tabnya di `src/island/Rail.tsx` dan `src/island/Island.tsx`. Pengaturannya di `src/settings/SettingsApp.tsx`.
-9. **V2**: cek tampilannya juga di V2; gaya khusus V2 masuk `src/v2/v2.css` di bawah `[data-ui="v2"]`.
-10. **Test**: logika murni (parser, state, format) ditaruh di fungsi terpisah dan diberi test.
-11. **Dokumen**: perbarui tabel di `README.md` dan `docs/ARCHITECTURE.md`.
-
-Window atau izin event baru perlu ditambahkan di `src-tauri/capabilities/`.
-
-## Test
-
-- Frontend: file `*.test.ts` di sebelah kode yang dites, environment `node` (tanpa DOM). Yang dites adalah logika murni: state machine mode, palet warna, lirik, cuaca, shortcut, timer, kalender.
-- Backend: `#[cfg(test)]` di dalam modulnya. Test yang butuh file contoh memakai `src-tauri/src/testdata/`.
-- GUI tidak dites otomatis. Setiap fitur diakhiri daftar langkah test manual untuk user.
+1. **Logika & Windows API**: buat `native/src/<fitur>.rs`, daftarkan `mod <fitur>;` di `native/src/main.rs`.
+2. **Windows API baru**: tambah nama fiturnya di daftar `features` crate `windows` dalam `native/Cargo.toml`.
+3. **Jaringan**: pakai `native/src/http.rs` (WinHTTP), jangan tambah crate HTTP/TLS baru.
+4. **Database**: tambah migrasi baru di akhir daftar dalam `native/src/db.rs` (append-only).
+5. **Pengaturan**: tambah field di `Settings` (`native/src/settings.rs`, dengan default + validasi) dan tampilkan di `native/src/settings_window.rs` + `native/ui/settings.slint`.
+6. **Teks**: tambah semua teks UI di `native/src/strings.rs` (Inggris + Indonesia).
+7. **UI Slint**: buat `native/ui/<fitur>.slint`, impor di `native/ui/app.slint` & `native/ui/pill.slint`, hubungkan callback di `native/src/island.rs`.
+8. **Test**: logika murni (parser, state machine, format) ditaruh di fungsi terpisah dengan `#[cfg(test)]`.
+9. **Dokumen**: perbarui `README.md` dan `docs/ARCHITECTURE.md`.
 
 ## Masalah yang sering muncul
 
 | Gejala | Penyebab dan solusi |
 |---|---|
-| `Access is denied` pada `target\debug\keby-island.exe` | Instance dev lama masih hidup dan mengunci exe. Cek dengan `Get-CimInstance Win32_Process -Filter "Name='keby-island.exe'"`. User yang memutuskan untuk mematikannya (`taskkill /IM keby-island.exe /F`) |
-| `tauri dev` user berhenti saat agent menjalankan `cargo test` | Agent memakai `src-tauri/target`. Pakai `CARGO_TARGET_DIR` terpisah |
-| `Are you sure you have RC.EXE in your $PATH` saat build | Set `$env:RC` ke `rc.exe` dari Windows SDK (lihat README) |
-| Island macet di `about:blank` saat dev | Vite ikut memantau `src-tauri/target`. Sudah diabaikan di `vite.config.ts`, jangan dihapus |
+| `Access is denied` pada `keby-island.exe` saat build | Instance lama masih hidup dan mengunci exe. Tutup lewat klik kanan ikon tray → Keluar, atau `taskkill /IM keby-island.exe /F` |
+| `cargo test` bentrok dengan build user | Pakai `$env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\Temp\keby-native-test"` |
 | Tab Notifikasi berstatus "tanpa identitas" | Sparse package belum terdaftar. Lihat [README → Notifikasi live](../README.md#notifikasi-live) |
-| Build gagal karena butuh CMake/NASM | `reqwest`/updater harus tetap `native-tls`, jangan kembali ke rustls default (aws-lc) |
-
-## UI native (`native/`, dalam pengerjaan)
-
-Crate terpisah dari `src-tauri/` (satu fitur per langkah, lihat [rancangan](superpowers/specs/2026-11-30-native-ui-design.md)).
-
-| Perintah | Fungsi | Siapa yang menjalankan |
-|---|---|---|
-| `cargo test` (di `native`, `CARGO_TARGET_DIR` terpisah) | Test native | Agent |
-| `cargo run --release` (di `native`) | Jalankan notch native. Keluar: Ctrl+C di terminal, menu tray (klik kanan **ikon di tray taskbar**, bukan notch) atau tombol "Keluar" di panel. Log: `%LOCALAPPDATA%\com.keby.island\logs\keby-native.log`. Tutup instance lama dan app Tauri dulu (shortcut Ctrl+Alt+K dan file exe dipakai bersama) | **User saja** |
-| `KEBY_RENDER_OUT=<folder> cargo test render -- --ignored` (di `native`) | Gambar island ke PNG tanpa menjalankan app (untuk memeriksa tampilan) | Agent |
+| Top bar eksternal (mis. MyDockFinder) mendorong notch | `win.rs` memasang subclass `WM_WINDOWPOSCHANGING` (`anchor_wnd_proc`) untuk mengunci posisi di tepi atas |

@@ -1,147 +1,89 @@
 # Arsitektur
 
-> **Dalam migrasi:** crate `native/` (Slint, tanpa WebView) sedang dibangun untuk menggantikan UI React + Tauri, fitur demi fitur. Dokumen ini masih menggambarkan app yang dirilis (Tauri); `native/` belum punya command/event/DB. Lihat [rancangan](superpowers/specs/2026-11-30-native-ui-design.md).
+Keby Island adalah aplikasi native Windows murni Rust + Slint (`native/`, renderer software, **tanpa WebView2 / Node / Tauri**).
 
 ## Gambaran besar
 
 ```
- React (src/)                         Rust (src-tauri/src/)
- ────────────                         ─────────────────────
- src/lib/ipc.ts
-   invoke("command")   ───────────▶   #[tauri::command]  → SQLite / Windows API / HTTP
-   listen("x://...")   ◀───────────   app.emit(...)      ← watcher di background thread
+ Slint UI (native/ui/*.slint)        Rust (native/src/*.rs)
+ ────────────────────────────        ──────────────────────
+ Callback UI          ───────────▶   Island thread-local state (UI thread)
+ Properti & model     ◀───────────   slint::invoke_from_event_loop(...)
+                                       ▲
+                                       │ thread background (Win32 / WinRT / WinHTTP / SQLite)
+                                     watch · media · lyrics · hud · notify ·
+                                     clipboard · weather · claude · translate · updater
 ```
 
-- **Rust memegang semua akses sistem**: Windows API, SQLite, jaringan, file. React hanya menampilkan dan mengirim perintah.
-- **Watcher** di Rust (clipboard, musik, cuaca, indikator, notifikasi) mengirim event hanya saat ada perubahan. Frontend tidak polling, kecuali volume.
-- **Satu bundle, dua window.** `index.html` = island; `index.html#settings` = window Pengaturan. `src/main.tsx` memilih komponen dari hash URL.
+- **Satu proses, dua jendela native:**
+  - `IslandWindow` (`ui/island.slint`): selalu hidup, ukuran tetap `1130×632` logical, tidak pernah di-resize.
+  - `SettingsWindow` (`ui/settings.slint`): dibuat saat dibuka, dibuang saat ditutup (0 RAM saat tertutup).
+- **Thread UI tetap tidur saat diam:** watcher (`watch.rs`, `media.rs`, `hud.rs`, `notify.rs`, `clipboard.rs`, `weather.rs`, `claude.rs`) berjalan di thread background masing-masing dan hanya memanggil `slint::invoke_from_event_loop` ketika ada perubahan.
 
 ## Window island
 
-- Ukuran window tetap 1000×400 logical dan **tidak pernah di-resize**. Pill (notch) dianimasikan dengan CSS di dalamnya.
-- Window transparan, tanpa dekorasi, always-on-top, tidak muncul di taskbar (`src-tauri/tauri.conf.json`).
-- Area transparan dibuat click-through. `island.rs` melacak kursor sekitar 60×/detik untuk tahu kapan kursor di atas pill, lalu mengirim `island://hover`. Menu tab ada di dalam panel (baris atas), jadi tidak ada area hover terpisah.
-- Drop file dari Explorer ditangani drop target OLE sendiri di `dropzone.rs`, karena drop bawaan WebView2 tidak sampai ke window host (wry#1639).
-- Notch disembunyikan saat ada app fullscreen di monitor yang sama.
+- Transparan, tanpa dekorasi, `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` (tanpa `WS_EX_APPWINDOW`), `HWND_TOPMOST`.
+- `win.rs` memasang subclass `WM_WINDOWPOSCHANGING` (`anchor_wnd_proc`) untuk menahan dorongan top bar eksternal (mis. MyDockFinder) agar notch tetap menyatu di tepi atas layar (`y = 0`).
+- Area di luar pill dibuat click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED`). `watch.rs` (~60 Hz) menghitung hit-test kursor terhadap area pill aktif (dibagikan lewat atomic `SharedPill`), menggerakkan mata Keby (~20 Hz), mengikuti monitor aktif (kursor) bila layar tidak dikunci, serta menyembunyikan notch saat ada app fullscreen atau overlay `Win+Shift+S`.
+- Drop file dari Explorer ditangani drop target OLE sendiri di `dropzone.rs`.
 
 ### Mode island
 
-State machine murni di `src/island/mode.ts` (`nextMode(mode, event)`), dites di `mode.test.ts`.
+State machine murni di `native/src/mode.rs`:
 
 | Mode | Arti | Masuk lewat |
 |---|---|---|
-| `compact` | Pill kecil | `hoverLeave`, `blur`, `escape`, `dragLeave`, `toggle` |
-| `expanded` | Panel terbuka dengan rail tab | `hoverEnter`, `toggle`, `dropped` |
-| `drop` | File sedang diseret di atas notch | `dragEnter` |
-| `hidden` (hanya di Rust dan hit area) | Auto-hide: `compact` yang diam jadi tab tipis di tepi atas layar. Diturunkan di frontend (`shapeOf`) dari `compact` + `Settings.autoHide` + tidak ada HUD/toast/notifikasi/izin Claude; Rust diberi tahu lewat `set_island_mode` supaya area hover-nya sebesar tab | `compact` saat `autoHide` menyala |
+| `Compact` | Pill kecil di tepi atas | `HoverLeave`, `Blur`, `Escape`, `DragLeave`, `Toggle` |
+| `Expanded` | Panel terbuka dengan rail tab di atas | `HoverEnter`, `Toggle`, `Dropped` |
+| `Drop` | File sedang diseret di atas notch (terbelah: kiri Shelf, kanan Konversi) | `DragEnter` |
 
-Isi pill compact dipilih berdasarkan prioritas: indikator (HUD) → toast → lagu yang diputar → Keby + cuaca + jam.
+Prioritas isi pill compact: HUD → toast → izin Claude → notifikasi live → timer berjalan → lagu (lirik/judul) → Keby + cuaca + tanggal/jam.
 
-## Startup (`src-tauri/src/lib.rs`)
-
-1. Plugin: single-instance (peluncuran kedua hanya membuka Pengaturan), log, updater, autostart, global shortcut.
-2. `setup`: buka `keby.db` + migrasi → muat settings → posisikan dan tampilkan window island → pelacak kursor + drop target.
-3. Terapkan settings (shortcut, autostart, tray). Kegagalan di sini tidak menghentikan startup.
-4. Nyalakan watcher: clipboard, media, cuaca, lirik, HUD, notifikasi, server hook Claude, tray, cek update.
-
-## Modul Rust
+## Modul Rust (`native/src/`)
 
 | Modul | Tanggung jawab |
 |---|---|
-| `lib.rs` | Merakit app: plugin, setup, daftar command |
-| `island.rs` | Geometri dan posisi notch, pelacak kursor, click-through, sembunyi saat fullscreen, hemat memori WebView2 |
-| `dropzone.rs` | Drop target OLE untuk file dari Explorer |
-| `settings.rs` | Struct `Settings`, validasi, simpan/muat, terapkan perubahan, window Pengaturan |
-| `db.rs` | Koneksi SQLite (WAL) + migrasi |
-| `error.rs` | `AppError`, `AppResult<T>`, `tr(en, id)` untuk pesan dua bahasa |
-| `clipboard.rs` | Riwayat clipboard, cek privasi, paste cepat |
-| `shelf.rs` | Shelf file (hanya menyimpan path), thumbnail |
-| `shell.rs` | Helper Windows Shell: thumbnail, drag-out file/teks, OCR |
-| `convert.rs` | Konversi gambar (WIC), gambar → PDF, Word → PDF |
-| `media.rs` | Lagu yang diputar + kontrol (GSMTC) |
-| `volume.rs` | Volume sistem (Core Audio) |
-| `lyrics.rs` | Lirik: `.lrc` lokal → LRCLIB, parser LRC, cache |
-| `weather.rs` | Lokasi, Open-Meteo, Nominatim, cache |
-| `hud.rs` | Indikator Caps Lock, volume, kecerahan, Bluetooth, Wi-Fi |
-| `notify.rs` | Notifikasi app lain (`UserNotificationListener`, butuh identitas paket) |
-| `tasks.rs` | Task kalender + pengingat |
-| `claude.rs` | Server hook lokal `127.0.0.1:47823` untuk sesi Claude Code |
-| `tray.rs` | Ikon tray + menu |
-| `updater.rs` | Cek dan pasang update dari GitHub Releases |
+| `main.rs` | Entry: logger, single-instance, buka `keby.db`, renderer software Slint, pasang island + semua watcher + tray + hotkey |
+| `island.rs` | State utama island di UI thread, bridge callback Slint ↔ modul fitur, `pill_style`, animasi hover & timer |
+| `settings_window.rs` | Jendela Pengaturan native (sidebar, pencarian, pratinjau notch langsung, simpan debounced ke `keby.db`) |
+| `mode.rs`, `layout.rs`, `mood.rs`, `palette.rs`, `clock.rs` | Logika murni: state machine mode, geometri/DPI/anchor, ekspresi Keby, palet warna V2 + cover tint, jam/tanggal |
+| `win.rs`, `watch.rs`, `foreground.rs` | Win32 window style, subclass anchor lock, monitor aktif, watcher ~60 Hz, deteksi fullscreen & Snipping Tool |
+| `db.rs`, `settings.rs`, `paths.rs`, `logger.rs` | SQLite WAL (`keby.db`) + migrasi append-only, model & validasi `Settings`, path data/log |
+| `http.rs` | Klien HTTP/HTTPS memakai WinHTTP bawaan Windows (tanpa crate HTTP/TLS eksternal) |
+| `strings.rs` | Kamus teks UI dua bahasa (Inggris + Indonesia) |
+| `instance.rs`, `tray.rs`, `autostart.rs`, `hotkey.rs`, `recorder.rs` | Single-instance, ikon & menu tray, startup Windows, shortcut global `RegisterHotKey`, perekam shortcut |
+| `media.rs`, `music.rs`, `lyrics.rs`, `volume.rs` | GSMTC now playing + cover, panel musik, lirik `.lrc` lokal & LRCLIB + cache, Core Audio volume |
+| `hud.rs` | Indikator Caps Lock, volume, kecerahan (WMI), Bluetooth, Wi-Fi |
+| `notify.rs` | Notifikasi live (`UserNotificationListener`, butuh sparse package), deep-link chat WhatsApp |
+| `tasks.rs` | Kalender bulanan, task per tanggal, pengingat jam + bunyi, timer & Pomodoro |
+| `weather.rs` | Lokasi otomatis (Windows Location) / kota manual, Open-Meteo, Nominatim, cache SQLite |
+| `clipboard.rs` | Riwayat clipboard teks/URL/gambar, skip privat, OCR lokal (`Windows.Media.Ocr`), paste cepat (`Ctrl+Alt+V`), drag-out |
+| `shelf.rs`, `shell.rs`, `dropzone.rs` | Universal file shelf (hanya path), thumbnail Shell & PDF (`Windows.Data.Pdf`), OLE drop target & drag-out |
+| `convert.rs` | Konversi gambar (WIC + EXIF), gambar → PDF, Word/LibreOffice → PDF, PDF → gambar (`Windows.Data.Pdf` + WIC) |
+| `claude.rs` | Server hook lokal `127.0.0.1:47823` untuk status & izin sesi Claude Code |
+| `translate.rs` | Terjemah native murni (WinHTTP, tanpa WebView2), auto-deteksi bahasa, tukar bahasa, salin hasil |
+| `updater.rs` | Cek & unduh update dari GitHub Releases (`kfblogic/Keby`), verifikasi tanda tangan Minisign, jalankan installer |
+| `render.rs` | Test `#[ignore]` headless software renderer ke PNG untuk pemeriksaan tampilan |
 
-Modul yang hanya jalan di Windows diberi `#[cfg(windows)]` di `lib.rs`.
+## UI Slint (`native/ui/`)
 
-## Command (frontend → Rust)
-
-Semua command dibungkus wrapper bertipe di `src/lib/ipc.ts`. Nama di bawah adalah nama command Rust.
-
-| Area | Command |
-|---|---|
-| Island | `get_island_layout`, `set_island_mode`, `list_monitors`, `set_lyrics_open`, `set_calendar_open` |
-| Settings | `get_settings`, `get_settings_limits`, `update_settings`, `reset_settings`, `open_settings` |
-| Clipboard | `clipboard_list`, `clipboard_copy`, `clipboard_drag_out`, `clipboard_ocr`, `clipboard_quick_paste`, `clipboard_quick_cancel`, `clipboard_pin`, `clipboard_delete`, `clipboard_clear`, `clipboard_image` |
-| Shelf | `shelf_add`, `shelf_list`, `shelf_remove`, `shelf_clear`, `shelf_reveal`, `shelf_thumbnail`, `shelf_drag_out` |
-| Konversi | `convert_files` (progress lewat `Channel`), `convert_save`, `convert_discard` |
-| Musik | `media_get`, `media_cover`, `media_control`, `volume_get`, `volume_set` |
-| Lirik | `lyrics_get`, `open_lyrics_folder` |
-| Cuaca | `weather_get`, `weather_refresh`, `weather_search`, `open_location_settings` |
-| Notifikasi | `notify_get`, `notify_request_access`, `notify_dismiss`, `notify_open`, `notify_clear`, `open_notification_settings` |
-| Kalender | `tasks_list`, `tasks_add`, `tasks_take_due`, `tasks_set_done`, `tasks_delete` |
-| Claude | `claude_state`, `claude_decide`, `claude_answer`, `claude_hooks_installed`, `claude_hooks_install` |
-| Update | `update_check`, `update_install` |
-
-Error dari command sampai ke frontend sebagai string (`AppError` di-serialize jadi teks).
-
-## Event (Rust → frontend)
-
-| Event | Dari | Isi |
-|---|---|---|
-| `island://hover` | `island.rs` | Kursor masuk/keluar pill atau rail |
-| `island://cursor` | `island.rs` | Posisi kursor untuk mata Keby (hanya saat V2 aktif, ±20×/detik) |
-| `island://drag` | `dropzone.rs` | File diseret masuk/keluar/di-drop |
-| `island://toggle` | `lib.rs` (shortcut global) | Buka/tutup panel |
-| `island://quick-paste` | `clipboard.rs` | Buka Clipboard dalam mode paste cepat |
-| `settings://changed` | `settings.rs` | Settings baru, semua window ikut berubah |
-| `clipboard://changed` | `clipboard.rs` | Pratinjau yang baru di-copy, atau `null` kalau daftar diubah |
-| `media://changed` | `media.rs` | Lagu yang sedang diputar |
-| `weather://changed` | `weather.rs` | Laporan cuaca + status/error |
-| `hud://changed` | `hud.rs` | Caps Lock, volume, kecerahan, Bluetooth, Wi-Fi |
-| `notify://new`, `notify://status` | `notify.rs` | Notifikasi baru; status izin akses |
-| `claude://changed` | `claude.rs` | Status sesi dan permintaan izin Claude Code |
-| `update://available` | `updater.rs` | Versi baru tersedia |
-
-## Frontend
-
-| Folder | Isi |
-|---|---|
-| `src/island/` | Komponen utama `Island.tsx`, bentuk notch, rail tab, maskot Keby, state machine mode, `useIsland` |
-| `src/music/`, `clipboard/`, `shelf/`, `convert/`, `notify/`, `calendar/`, `timer/`, `weather/`, `claude/` | Satu folder per tab |
-| `src/settings/` | Window Pengaturan (`SettingsApp.tsx`, kontrol, preview notch) |
-| `src/v2/` | Tampilan V2: `KebyLamp.tsx`, `lamp.ts`, `v2.css`, font |
-| `src/lib/` | `ipc.ts` (wrapper command + tipe + nama event), `i18n.ts` (kamus EN/ID), hook data (`useSettings`, `useMedia`, `useWeather`, `useLyrics`, `useVolume`, `useNotify`), `palette.ts` |
-
-Pola hook data: ambil nilai awal lewat command, lalu dengarkan event-nya. Penulisan settings dan volume memakai pola latest-wins.
-
-Tampilan V1/V2 dipilih lewat `Settings.uiVersion`; aturan CSS V2 semuanya di bawah `[data-ui="v2"]`, jadi V1 tidak terpengaruh.
+`app.slint` (akar) · `island.slint` · `pill.slint` · `lamp.slint` · `music.slint` · `clipboard.slint` · `shelf.slint` · `convert.slint` · `notify.slint` · `calendar.slint` · `weather.slint` · `claude.slint` · `translate.slint` · `updater.slint` · `settings.slint` · `controls.slint`.
 
 ## Data dan penyimpanan
 
 | Lokasi | Isi |
 |---|---|
-| `%APPDATA%\com.keby.island\keby.db` | SQLite: shelf, settings (satu baris JSON), clipboard, cache cuaca dan lirik, task |
+| `%APPDATA%\com.keby.island\keby.db` | SQLite: `shelf_items`, `settings`, `clipboard_items`, `cache` (cuaca/lirik), `tasks` |
 | `%APPDATA%\com.keby.island\clipboard\` | Gambar clipboard |
-| `%APPDATA%\com.keby.island\lyrics\` | File `.lrc` milik user (`Artis - Judul.lrc`) |
-| `%TEMP%\keby-convert-pending\` | Hasil konversi yang belum disimpan (dibersihkan saat start) |
-| `%LOCALAPPDATA%\com.keby.island\logs\` | Log |
-
-Migrasi (`db.rs`) berurutan dan append-only; indeks + 1 = `PRAGMA user_version`. Saat ini: v1 shelf, v2 settings, v3 clipboard, v4 cache cuaca dan lirik, v5 task, v6 pengingat task.
+| `%APPDATA%\com.keby.island\lyrics\` | File `.lrc` lokal milik user (`Artis - Judul.lrc`) |
+| `%TEMP%\keby-convert-pending\` | Hasil konversi yang menunggu disimpan/dihapus |
+| `%LOCALAPPDATA%\com.keby.island\logs\keby-native.log` | Log aplikasi (UTC) |
 
 ## Jaringan
 
-App hanya menghubungi: Open-Meteo (cuaca), Nominatim (nama kota, koordinat dibulatkan ±1 km), LRCLIB (lirik, mati secara default), GitHub Releases (update). Tidak ada akun atau API key. Server hook Claude hanya mendengarkan di `127.0.0.1`.
+App hanya menghubungi: Open-Meteo (cuaca), Nominatim (nama kota, koordinat dibulatkan ±1 km), LRCLIB (lirik, mati secara default), endpoint terjemahan saat dipakai user di tab Terjemah, dan GitHub Releases (`kfblogic/Keby`, untuk cek update). Tidak ada akun atau API key. Server hook Claude hanya mendengarkan di `127.0.0.1`.
 
 ## Packaging
 
-- Installer NSIS: `npm run tauri build` → `src-tauri/target/release/bundle/nsis/`.
-- Sparse package MSIX (`src-tauri/packaging/`) memberi `keby-island.exe` identitas paket, syarat Windows untuk membaca notifikasi app lain. Detail di [README → Notifikasi live](../README.md#notifikasi-live).
-- Update diverifikasi dengan kunci publik di `tauri.conf.json`; rilis lewat `src-tauri/packaging/release.ps1`.
+- Installer NSIS: `cargo-packager` (`native/packaging/Packager.toml`), dibangun & ditandatangani Minisign lewat `native/packaging/release.ps1` → rilis ke `kfblogic/Keby`.
+- Sparse package MSIX (`native/packaging/sparse/AppxManifest.xml` + `build-sparse.ps1`) memberi `keby-island.exe` identitas paket (`Keby.Island`) agar Windows mengizinkan akses notifikasi live.

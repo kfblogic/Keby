@@ -1356,7 +1356,7 @@ mod tests {
     #[test]
     fn ocr_reads_text_and_finds_none_in_a_blank_image() {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let sample = include_bytes!("../../src-tauri/src/testdata/ocr-hello.png");
+        let sample = include_bytes!("testdata/ocr-hello.png");
         let read = ocr_bytes(sample, En).unwrap();
         assert!(read.contains("Keby Island"), "{read:?}");
         assert!(read.contains('\n'), "{read:?}");

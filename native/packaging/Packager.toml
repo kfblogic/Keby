@@ -1,12 +1,8 @@
 # cargo-packager configuration for Keby Island (native Slint binary).
 # Run from `native/`:
 #   cargo packager --release --config packaging/Packager.toml
-#
-# Icon paths currently point to `../src-tauri/icons/...` while the Tauri app still lives beside
-# `native/`. During Feature 17 (cutover), move `icons/` into the repo root or `native/icons/`
-# and update these paths + `binaries[0].path` (`keby-island.exe`).
 
-name = "keby-native"
+name = "keby-island"
 product-name = "Keby Island"
 identifier = "com.keby.island"
 version = "0.1.0"
@@ -17,20 +13,20 @@ out-dir = "./packaging/dist"
 before-packaging-command = "powershell -NoProfile -ExecutionPolicy Bypass -File ./packaging/build-sparse.ps1"
 
 icons = [
-    "../src-tauri/icons/32x32.png",
-    "../src-tauri/icons/128x128.png",
-    "../src-tauri/icons/128x128@2x.png",
-    "../src-tauri/icons/icon.ico",
+    "icons/32x32.png",
+    "icons/128x128.png",
+    "icons/128x128@2x.png",
+    "icons/icon.ico",
 ]
 
 [[binaries]]
-path = "keby-native.exe"
+path = "keby-island.exe"
 main = true
 
 [nsis]
-installer-icon = "../src-tauri/icons/installer/installer.ico"
-header-image = "../src-tauri/icons/installer/header.bmp"
-sidebar-image = "../src-tauri/icons/installer/sidebar.bmp"
+installer-icon = "icons/installer/installer.ico"
+header-image = "icons/installer/header.bmp"
+sidebar-image = "icons/installer/sidebar.bmp"
 installer-hooks = "./packaging/nsis-hooks.nsh"
 install-mode = "currentUser"
 languages = ["English", "Indonesian"]

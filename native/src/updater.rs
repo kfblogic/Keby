@@ -30,8 +30,8 @@ use crate::{
 };
 
 /// Same release endpoint and Minisign public key as `src-tauri/tauri.conf.json`, so existing
-/// releases published to `kfblogic/keby-island-releases` work seamlessly across the migration.
-pub const ENDPOINT: &str = "https://github.com/kfblogic/keby-island-releases/releases/latest/download/latest.json";
+/// releases published to `kfblogic/Keby` work seamlessly across the migration.
+pub const ENDPOINT: &str = "https://github.com/kfblogic/Keby/releases/latest/download/latest.json";
 pub const PUBKEY_B64: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM1OUQ2MTc1MjdDRUM2QTkKUldTcHhzNG5kV0dkTlJOSWI2ajNMOTNwRUhGWFZ4OVVabTVEWW03Nnh3SWltNG1rYkhnZW1EYVgK";
 pub const PLATFORM_KEY: &str = "windows-x86_64";
 
@@ -753,7 +753,7 @@ mod tests {
             "platforms": {
                 "windows-x86_64": {
                     "signature": "dW50cnVzdGVk",
-                    "url": "https://github.com/kfblogic/keby-island-releases/releases/download/v0.3.0/keby-island_0.3.0_x64-setup.exe"
+                    "url": "https://github.com/kfblogic/Keby/releases/download/v0.3.0/keby-island_0.3.0_x64-setup.exe"
                 }
             }
         }"#;
@@ -851,7 +851,7 @@ mod tests {
             version: "0.3.0".into(),
             notes: "Faster native UI".into(),
             pub_date: "2026-12-07T00:00:00Z".into(),
-            url: "https://github.com/kfblogic/keby-island-releases/releases/download/v0.3.0/keby-island_0.3.0_x64-setup.exe".into(),
+            url: "https://github.com/kfblogic/Keby/releases/download/v0.3.0/keby-island_0.3.0_x64-setup.exe".into(),
             signature: "sig".into(),
         };
         let toast_en = st.apply(UpdaterMsg::CheckResult { silent: true, result: Ok(Some(rel.clone())) }, En);

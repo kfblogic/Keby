@@ -1,5 +1,5 @@
 # Builds the signed NSIS installer for Keby Island (native) and publishes it to
-# GitHub Releases (`kfblogic/keby-island-releases`) with a Tauri-compatible `latest.json`.
+# GitHub Releases (`kfblogic/Keby`) with a Tauri-compatible `latest.json`.
 #
 # Bump `version` in both `native/Cargo.toml` and `native/packaging/Packager.toml` first.
 #
@@ -12,7 +12,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-$repo = "kfblogic/keby-island-releases"
+$repo = "kfblogic/Keby"
 $nativeDir = Resolve-Path (Join-Path $PSScriptRoot "..")
 $cargoToml = Get-Content (Join-Path $nativeDir "Cargo.toml") -Raw
 if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') {

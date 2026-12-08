@@ -1,7 +1,7 @@
 [package]
-name = "keby-native"
+name = "keby-island"
 version = "0.1.0"
-description = "Keby Island, native UI (Slint, no WebView). Replaces src-tauri/ feature by feature."
+description = "Keby Island — Dynamic Island for Windows (native Slint UI, no WebView)."
 edition = "2021"
 rust-version = "1.89"
 

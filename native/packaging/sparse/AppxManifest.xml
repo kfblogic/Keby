@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Sparse package: gives keby-native.exe (installed by NSIS) a package identity,
+  Sparse package: gives keby-island.exe (installed by NSIS) a package identity,
   which Windows requires before an app may read other apps' notifications via
   Windows.UI.Notifications.Management.UserNotificationListener.
   The package holds only this manifest and logos; the app itself stays in the
   install folder (the "external location"). Publisher must equal the signing
   certificate's subject (see make-cert.ps1). Version is filled in by build-sparse.ps1.
-  Note: during Feature 17 cutover, update Executable to "keby-island.exe".
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -34,7 +33,7 @@
     <uap3:Capability Name="userNotificationListener" />
   </Capabilities>
   <Applications>
-    <Application Id="KebyIsland" Executable="keby-native.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+    <Application Id="KebyIsland" Executable="keby-island.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
       <uap:VisualElements
         DisplayName="Keby Island"
         Description="Keby Island"
