@@ -892,7 +892,8 @@ mod tests {
         assert!(packager.contains("identifier = \"com.keby.island\""));
         assert!(packager.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
         assert!(packager.contains("formats = [\"nsis\"]"));
-        assert!(packager.contains("installer-hooks = \"./packaging/nsis-hooks.nsh\""));
+        assert!(packager.contains("installer-mode = \"currentUser\""));
+        assert!(packager.contains("./build-sparse.ps1"));
 
         let manifest = std::fs::read_to_string(root.join("sparse/AppxManifest.xml")).expect("AppxManifest.xml exists");
         assert!(manifest.contains("Name=\"Keby.Island\""));

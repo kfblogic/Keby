@@ -9,14 +9,14 @@ version = "0.1.0"
 publisher = "Keby Island"
 description = "Dynamic Island for Windows"
 formats = ["nsis"]
-out-dir = "./packaging/dist"
-before-packaging-command = "powershell -NoProfile -ExecutionPolicy Bypass -File ./packaging/build-sparse.ps1"
+out-dir = "./dist"
+before-packaging-command = "powershell -NoProfile -ExecutionPolicy Bypass -File ./build-sparse.ps1"
 
 icons = [
-    "icons/32x32.png",
-    "icons/128x128.png",
-    "icons/128x128@2x.png",
-    "icons/icon.ico",
+    "../icons/32x32.png",
+    "../icons/128x128.png",
+    "../icons/128x128@2x.png",
+    "../icons/icon.ico",
 ]
 
 [[binaries]]
@@ -24,10 +24,9 @@ path = "keby-island.exe"
 main = true
 
 [nsis]
-installer-icon = "icons/installer/installer.ico"
-header-image = "icons/installer/header.bmp"
-sidebar-image = "icons/installer/sidebar.bmp"
-installer-hooks = "./packaging/nsis-hooks.nsh"
-install-mode = "currentUser"
+installer-icon = "../icons/installer/installer.ico"
+header-image = "../icons/installer/header.bmp"
+sidebar-image = "../icons/installer/sidebar.bmp"
+installer-mode = "currentUser"
 languages = ["English", "Indonesian"]
 display-language-selector = false

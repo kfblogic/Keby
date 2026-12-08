@@ -60,7 +60,11 @@ try {
   & cargo build --release
   if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed" }
 
-  # cargo-packager expects the built binary in target/release or respects CARGO_TARGET_DIR.
+  # cargo-packager reads binaries[0].path from out-dir (`packaging/dist`).
+  $distDir = Join-Path $PSScriptRoot "dist"
+  New-Item -ItemType Directory -Force $distDir | Out-Null
+  Copy-Item -Force (Join-Path $env:CARGO_TARGET_DIR "release\keby-island.exe") (Join-Path $distDir "keby-island.exe")
+
   & cargo packager --release --config packaging/Packager.toml
   if ($LASTEXITCODE -ne 0) { throw "cargo packager --release failed" }
 } finally {

@@ -1,4 +1,5 @@
-//! Keby Island, native UI. Replaces the Tauri/WebView app feature by feature (docs/superpowers/specs).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Keby Island — native Dynamic Island for Windows (Slint, no WebView).
 
 use std::sync::{Arc, RwLock};
 
