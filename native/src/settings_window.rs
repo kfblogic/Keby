@@ -225,18 +225,30 @@ fn deps() -> Option<Rc<Deps>> {
     DEPS.with(|d| d.borrow().clone())
 }
 
+/// Brings the Settings HWND to the foreground once Slint has created it.
+fn focus_when_ready(ui: slint::Weak<SettingsWindow>, tries: u32) {
+    let Some(ui_strong) = ui.upgrade() else { return };
+    if let Some(hwnd) = win::hwnd_of(ui_strong.window()) {
+        win::bring_to_front(hwnd);
+    } else if tries > 0 {
+        Timer::single_shot(Duration::from_millis(10), move || focus_when_ready(ui, tries - 1));
+    }
+}
+
 /// Show the window, creating it the first time (and again after it was closed).
 pub fn open() {
     if let Some(w) = WINDOW.with(|w| w.borrow().clone()) {
         w.refresh();
         w.ui.window().set_minimized(false);
         let _ = w.ui.show();
+        focus_when_ready(w.ui.as_weak(), 20);
         return;
     }
     match build() {
         Ok(w) => {
             w.refresh();
             let _ = w.ui.show();
+            focus_when_ready(w.ui.as_weak(), 20);
             WINDOW.with(|slot| *slot.borrow_mut() = Some(w));
         }
         Err(e) => log::error!("couldn't open Settings: {e}"),
