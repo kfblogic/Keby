@@ -104,11 +104,14 @@ component ClipItemRow inherits Rectangle {
     property <length> press-y: 0px;
     property <bool> dragged: false;
 
-    height: root.is-image ? 44px : 32px;
+    height: root.is-image ? 44px : 34px;
     border-radius: 10px;
+    clip: true;
     background: root.hovered ? root.ink.with-alpha(0.1) : transparent;
 
     HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
         padding-left: 8px;
         padding-right: 6px;
         spacing: 8px;
@@ -122,6 +125,8 @@ component ClipItemRow inherits Rectangle {
                 border-radius: 5px;
                 background: root.light.with-alpha(0.22);
                 Text {
+                    width: parent.width;
+                    height: parent.height;
                     text: root.item.quick-num;
                     color: root.light;
                     font-size: 11px;
@@ -136,6 +141,7 @@ component ClipItemRow inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
             min-width: 0px;
+            clip: true;
 
             body-area := TouchArea {
                 pointer-event(e) => {
@@ -162,6 +168,8 @@ component ClipItemRow inherits Rectangle {
             }
 
             if root.is-image: HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
                 spacing: 8px;
                 Rectangle {
                     y: (parent.height - self.height) / 2;
@@ -179,23 +187,29 @@ component ClipItemRow inherits Rectangle {
                 }
                 Text {
                     horizontal-stretch: 1;
+                    min-width: 0px;
                     text: root.item.text;
                     color: root.ink;
                     opacity: 0.58;
                     font-size: 12px;
                     vertical-alignment: center;
                     overflow: elide;
+                    wrap: no-wrap;
                 }
             }
 
             if !root.is-image: Text {
+                x: 0px;
+                y: 0px;
                 width: parent.width;
                 height: parent.height;
+                min-width: 0px;
                 text: root.item.text;
                 color: root.item.kind == "url" ? root.light : root.ink;
                 font-size: 13px;
                 vertical-alignment: center;
                 overflow: elide;
+                wrap: no-wrap;
             }
         }
 
@@ -222,6 +236,7 @@ component ClipItemRow inherits Rectangle {
             }
 
             ocr-btn := ActionIconButton {
+                y: (parent.height - self.height) / 2;
                 visible: root.is-image;
                 width: root.is-image ? 24px : 0px;
                 icon: "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 9h8M12 9v7";
@@ -234,6 +249,7 @@ component ClipItemRow inherits Rectangle {
             }
 
             pin-btn := ActionIconButton {
+                y: (parent.height - self.height) / 2;
                 icon: "M12 17v5M9 3h6l-1 6 4 4H6l4-4z";
                 label: root.item.pinned ? root.l-unpin : root.l-pin;
                 ink: root.ink;
@@ -243,6 +259,7 @@ component ClipItemRow inherits Rectangle {
             }
 
             del-btn := ActionIconButton {
+                y: (parent.height - self.height) / 2;
                 icon: "M6 6l12 12M18 6L6 18";
                 label: root.l-delete;
                 ink: root.ink;
@@ -272,6 +289,8 @@ export component ClipboardPanel inherits Rectangle {
     callback open-settings();
     // text, ctrl, alt, meta -> true when handled
     callback quick-key(string, bool, bool, bool) -> bool;
+
+    clip: true;
 
     public function focus-quick() {
         quick-scope.focus();
@@ -325,9 +344,13 @@ export component ClipboardPanel inherits Rectangle {
                     border-radius: 14px;
                     background: turn-on-area.has-hover ? root.ink.with-alpha(0.12) : root.ink.with-alpha(0.06);
                     turn-on-label := Text {
+                        width: parent.width;
+                        height: parent.height;
                         text: root.c.l-turn-on;
                         color: root.ink;
                         font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
                     }
                     turn-on-area := TouchArea {
                         clicked => { root.open-settings(); }
@@ -347,8 +370,10 @@ export component ClipboardPanel inherits Rectangle {
 
             Rectangle {
                 horizontal-stretch: 1;
+                min-width: 0px;
                 height: 28px;
                 border-radius: 14px;
+                clip: true;
                 background: search-input.has-focus ? root.ink.with-alpha(0.15) : root.ink.with-alpha(0.1);
 
                 Path {
@@ -395,6 +420,7 @@ export component ClipboardPanel inherits Rectangle {
                 }
                 Text {
                     x: 30px;
+                    width: max(0px, parent.width - 40px);
                     height: parent.height;
                     visible: search-input.text == "";
                     text: root.c.l-search;
@@ -402,6 +428,7 @@ export component ClipboardPanel inherits Rectangle {
                     opacity: 0.5;
                     font-size: 12px;
                     vertical-alignment: center;
+                    overflow: elide;
                 }
             }
 
@@ -409,8 +436,11 @@ export component ClipboardPanel inherits Rectangle {
                 height: 28px;
                 width: qhint.preferred-width + 16px;
                 border-radius: 14px;
+                clip: true;
                 background: root.light.with-alpha(0.18);
                 qhint := Text {
+                    width: parent.width;
+                    height: parent.height;
                     text: root.c.l-quick-hint;
                     color: root.light;
                     font-size: 11px;
@@ -424,8 +454,11 @@ export component ClipboardPanel inherits Rectangle {
                 height: 28px;
                 width: clr-label.preferred-width + 16px;
                 border-radius: 14px;
+                clip: true;
                 background: clr-area.has-hover ? root.ink.with-alpha(0.12) : transparent;
                 clr-label := Text {
+                    width: parent.width;
+                    height: parent.height;
                     text: root.c.l-clear;
                     color: root.ink;
                     opacity: clr-area.has-hover ? 1 : 0.6;
@@ -481,18 +514,21 @@ export component ClipboardPanel inherits Rectangle {
 
         if !root.c.empty: Rectangle {
             vertical-stretch: 1;
+            min-height: 0px;
+            clip: true;
             list := Flickable {
                 width: parent.width;
                 height: parent.height;
                 content-width: self.width;
+                content-height: list-col.preferred-height;
 
-                VerticalLayout {
-                    width: root.width;
-                    spacing: 2px;
+                list-col := VerticalLayout {
+                    width: list.width;
+                    spacing: 4px;
                     alignment: start;
 
                     for row in root.c.items: ClipItemRow {
-                        width: root.width;
+                        width: list.width;
                         item: row;
                         quick: root.c.quick;
                         ink: root.ink;

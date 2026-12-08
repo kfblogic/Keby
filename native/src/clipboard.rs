@@ -131,7 +131,7 @@ pub struct ClipItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Captured {
     pub kind: Kind,
-    /// First line of text (at most 80 chars), or "W×H" for images.
+    /// Single-line preview of text (at most 80 chars), or "W×H" for images.
     pub preview: String,
 }
 
@@ -194,13 +194,45 @@ pub fn classify(text: &str) -> Kind {
     if is_url { Kind::Url } else { Kind::Text }
 }
 
-pub fn preview(text: &str) -> String {
-    let line = text.trim().lines().next().unwrap_or("").trim();
-    let mut p: String = line.chars().take(80).collect();
-    if line.chars().count() > 80 {
-        p.push('\u{2026}');
+const ROW_PREVIEW_CHARS: usize = 160;
+
+/// Collapse line breaks, tabs, and repeated whitespace into single spaces, capped at `max_chars`.
+fn collapse_single_line(text: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    let mut count = 0usize;
+    let mut truncated = false;
+    for word in text.split_whitespace() {
+        if count > 0 {
+            if count >= max_chars {
+                truncated = true;
+                break;
+            }
+            out.push(' ');
+            count += 1;
+        }
+        for ch in word.chars() {
+            if count >= max_chars {
+                truncated = true;
+                break;
+            }
+            out.push(ch);
+            count += 1;
+        }
+        if truncated {
+            break;
+        }
     }
-    p
+    if truncated {
+        while out.ends_with(' ') {
+            out.pop();
+        }
+        out.push('\u{2026}');
+    }
+    out
+}
+
+pub fn preview(text: &str) -> String {
+    collapse_single_line(text, 80)
 }
 
 /// Compact relative timestamp ("now"/"barusan", "2m", "2h"/"2j", "3d"/"3h").
@@ -1100,7 +1132,12 @@ pub fn view(s: &Settings, state: &ClipboardState, now: i64) -> ClipboardView {
             ClipRow {
                 id: item.id as i32,
                 kind: item.kind.as_str().into(),
-                text: if item.kind == Kind::Image { item.text.clone() } else { item.text.trim().to_string() }.into(),
+                text: if item.kind == Kind::Image {
+                    item.text.clone()
+                } else {
+                    collapse_single_line(&item.text, ROW_PREVIEW_CHARS)
+                }
+                .into(),
                 has_thumb: thumb.is_some(),
                 thumb: thumb.unwrap_or_default(),
                 pinned: item.pinned,
@@ -1160,10 +1197,38 @@ mod tests {
     use slint::Model;
 
     #[test]
-    fn preview_is_first_line_capped() {
-        assert_eq!(preview("  hello\nworld"), "hello");
+    fn preview_collapses_whitespace_and_caps_length() {
+        assert_eq!(preview("  hello\nworld"), "hello world");
+        assert_eq!(preview("Line 1\nLine 2\nLine 3"), "Line 1 Line 2 Line 3");
+        assert_eq!(preview("  a\r\n\t\tb   \n  c\t "), "a b c");
+        assert_eq!(preview("   \r\n\t  "), "");
+        let exact = "x".repeat(80);
+        assert_eq!(preview(&exact), exact);
         let long = "x".repeat(100);
         assert_eq!(preview(&long).chars().count(), 81);
+        assert!(preview(&long).ends_with('\u{2026}'));
+        // Never leave a trailing space right before the ellipsis.
+        let boundary = format!("{} next", "a".repeat(79));
+        assert_eq!(preview(&boundary), format!("{}\u{2026}", "a".repeat(79)));
+    }
+
+    #[test]
+    fn multiline_item_displays_single_line_while_db_keeps_raw_text() {
+        let db = crate::db::memory();
+        let raw = "Line 1\r\n\tLine 2\n\n  Line 3";
+        record(&db, Kind::Text, raw, &hash_of(Kind::Text, raw.as_bytes()), None).unwrap();
+
+        let items = list(&db, "").unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].text, raw);
+        let (_, stored, _) = get(&db, items[0].id).unwrap();
+        assert_eq!(stored, raw);
+
+        let st = ClipboardState { items, ..ClipboardState::default() };
+        let v = view(&Settings::default(), &st, 1_000_000);
+        let row = v.items.row_data(0).unwrap();
+        assert_eq!(row.text.as_str(), "Line 1 Line 2 Line 3");
+        assert!(!row.text.contains('\n') && !row.text.contains('\r') && !row.text.contains('\t'));
     }
 
     #[test]
