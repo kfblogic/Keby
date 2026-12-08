@@ -1,6 +1,7 @@
 //! Converts files dropped on the notch: images between formats (Windows
 //! Imaging Component), each image -> its own PDF (written here, one JPEG page),
-//! and Word documents -> PDF (Microsoft Word, else LibreOffice).
+//! PDF -> PNG/JPG/BMP/TIFF (Windows.Data.Pdf + WIC, one image per page), and
+//! Word documents -> PDF (Microsoft Word, else LibreOffice).
 //!
 //! Results wait in a private temp folder (`pending_root()`) until the user
 //! saves them next to the original under a fresh name, drags them out, reveals
@@ -87,6 +88,8 @@ pub fn target_from_index(idx: i32) -> ConvertTarget {
 pub struct Outcome {
     pub source: String,
     pub output: Option<String>,
+    /// Additional outputs when one source produces multiple files (e.g. multi-page PDF).
+    pub extra_outputs: Vec<String>,
     pub error: Option<String>,
 }
 
@@ -177,12 +180,25 @@ impl ConvertState {
     }
 
     pub fn apply_outcome(&mut self, id: i32, outcome: Outcome) {
-        if let Some(it) = self.items.iter_mut().find(|x| x.id == id) {
-            it.status = match (outcome.output, outcome.error) {
+        if let Some(pos) = self.items.iter().position(|x| x.id == id) {
+            let source = self.items[pos].source.clone();
+            self.items[pos].status = match (outcome.output, outcome.error) {
                 (Some(out), _) => ItemStatus::Pending(out),
                 (None, Some(err)) => ItemStatus::Failed(err),
                 (None, None) => ItemStatus::Failed("conversion failed".into()),
             };
+            if !outcome.extra_outputs.is_empty() {
+                let mut extras = Vec::with_capacity(outcome.extra_outputs.len());
+                for out in outcome.extra_outputs {
+                    self.next_id = self.next_id.wrapping_add(1);
+                    extras.push(ConvertItem {
+                        id: self.next_id,
+                        source: source.clone(),
+                        status: ItemStatus::Pending(out),
+                    });
+                }
+                self.items.splice(pos + 1..pos + 1, extras);
+            }
         }
     }
 
@@ -303,17 +319,38 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// `stem.ext` in a fresh private folder of the pending area, so names never collide.
 fn output_for(src: &Path, target: ConvertTarget) -> Result<PathBuf, String> {
+    let stem = src
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("converted");
+    output_for_stem(stem, target)
+}
+
+fn output_for_stem(stem: &str, target: ConvertTarget) -> Result<PathBuf, String> {
     let dir = pending_root().join(format!(
         "{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join(format!("{stem}.{}", target_ext(target))))
+}
+
+/// Output path for a rendered PDF page: `<stem>.<ext>` for 1-page PDFs, `<stem> (pN).<ext>` for multi-page.
+fn output_for_page(
+    src: &Path,
+    target: ConvertTarget,
+    page_index: usize,
+    page_count: usize,
+) -> Result<PathBuf, String> {
+    if page_count <= 1 {
+        return output_for(src, target);
+    }
     let stem = src
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("converted");
-    Ok(dir.join(format!("{stem}.{}", target_ext(target))))
+    output_for_stem(&format!("{stem} (p{})", page_index + 1), target)
 }
 
 /// Verifies `p` is an existing regular file strictly inside `pending_root()`.
@@ -381,6 +418,7 @@ pub fn convert_one(
     let fail = |e: String| Outcome {
         source: source.to_string(),
         output: None,
+        extra_outputs: Vec::new(),
         error: Some(e),
     };
     let res = if !path.is_absolute() || !path.is_file() {
@@ -389,6 +427,8 @@ pub fn convert_one(
         fail(tv(lang, "convert.errSame", &[("f", target_label(target))]))
     } else if IMAGES.contains(&ext.as_str()) {
         done(source, image_to(path, target, lang, &|f| report(Some(f))))
+    } else if ext == "pdf" {
+        done_many(source, pdf_to_images(path, target, lang, &|f| report(Some(f))))
     } else if DOCUMENTS.contains(&ext.as_str()) && target == ConvertTarget::Pdf {
         report(None); // Word / LibreOffice don't report percentage progress
         done(source, document_to_pdf(path, lang))
@@ -445,6 +485,9 @@ pub fn start_async(
                 });
                 if let Some(ref out) = outcome.output {
                     ready_names.push(file_name(out));
+                    for extra in &outcome.extra_outputs {
+                        ready_names.push(file_name(extra));
+                    }
                 } else if first_error.is_none() {
                     first_error = outcome.error.clone();
                 }
@@ -607,14 +650,183 @@ fn done(source: &str, r: Result<PathBuf, String>) -> Outcome {
         Ok(p) => Outcome {
             source: source.into(),
             output: Some(p.to_string_lossy().into_owned()),
+            extra_outputs: Vec::new(),
             error: None,
         },
         Err(e) => Outcome {
             source: source.into(),
             output: None,
+            extra_outputs: Vec::new(),
             error: Some(e),
         },
     }
+}
+
+fn done_many(source: &str, r: Result<Vec<PathBuf>, String>) -> Outcome {
+    match r {
+        Ok(paths) => {
+            let mut iter = paths.into_iter().map(|p| p.to_string_lossy().into_owned());
+            let output = iter.next();
+            let extra_outputs = iter.collect();
+            Outcome {
+                source: source.into(),
+                output,
+                extra_outputs,
+                error: None,
+            }
+        }
+        Err(e) => Outcome {
+            source: source.into(),
+            output: None,
+            extra_outputs: Vec::new(),
+            error: Some(e),
+        },
+    }
+}
+
+/// Render scale (2x of 96 DIPs = ~192 DPI) and max side cap to prevent OOM on poster-sized PDFs.
+const PDF_RENDER_SCALE: f32 = 2.0;
+const PDF_MAX_DIMENSION: u32 = 4096;
+
+fn pdf_render_size(width: f32, height: f32) -> (u32, u32) {
+    let w = width.max(1.0) * PDF_RENDER_SCALE;
+    let h = height.max(1.0) * PDF_RENDER_SCALE;
+    let max_side = w.max(h);
+    let scale = if max_side > PDF_MAX_DIMENSION as f32 {
+        PDF_MAX_DIMENSION as f32 / max_side
+    } else {
+        1.0
+    };
+    (
+        (w * scale).round().max(1.0) as u32,
+        (h * scale).round().max(1.0) as u32,
+    )
+}
+
+fn wic_format(target: ConvertTarget) -> Option<wic::Format> {
+    match target {
+        ConvertTarget::Png => Some(wic::Format::Png),
+        ConvertTarget::Jpg => Some(wic::Format::Jpeg),
+        ConvertTarget::Bmp => Some(wic::Format::Bmp),
+        ConvertTarget::Tiff => Some(wic::Format::Tiff),
+        ConvertTarget::Pdf => None,
+    }
+}
+
+/// Renders every page of a PDF via `Windows.Data.Pdf` and encodes each page with WIC.
+fn pdf_to_images(
+    src: &Path,
+    target: ConvertTarget,
+    lang: Language,
+    report: &dyn Fn(f32),
+) -> Result<Vec<PathBuf>, String> {
+    let fmt = wic_format(target).ok_or_else(|| t(lang, "convert.errUnsupported").to_string())?;
+    let src_owned = src.to_path_buf();
+    let (tx, rx) = std::sync::mpsc::channel::<f32>();
+    // WinRT `IAsyncOperation::join()` requires an MTA thread; spawning a fresh
+    // thread avoids `E_PENDING` if the caller thread initialized STA for WIC/Shell COM.
+    let handle = std::thread::spawn(move || pdf_to_images_mta(&src_owned, target, fmt, lang, tx));
+    for p in rx {
+        report(p);
+    }
+    handle
+        .join()
+        .map_err(|_| t(lang, "convert.errPdfFailed").to_string())?
+}
+
+fn pdf_to_images_mta(
+    src: &Path,
+    target: ConvertTarget,
+    fmt: wic::Format,
+    lang: Language,
+    progress: std::sync::mpsc::Sender<f32>,
+) -> Result<Vec<PathBuf>, String> {
+    use windows::{
+        core::HSTRING,
+        Data::Pdf::{PdfDocument, PdfPageRenderOptions},
+        Graphics::Imaging::{
+            BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat, BitmapTransform,
+            ColorManagementMode, ExifOrientationMode,
+        },
+        Storage::{StorageFile, Streams::InMemoryRandomAccessStream},
+    };
+
+    let pdf_err = || t(lang, "convert.errPdfFailed").to_string();
+    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(src.as_os_str()))
+        .map_err(|_| pdf_err())?
+        .join()
+        .map_err(|_| pdf_err())?;
+    let doc = PdfDocument::LoadFromFileAsync(&file)
+        .map_err(|_| pdf_err())?
+        .join()
+        .map_err(|_| pdf_err())?;
+    let count = doc.PageCount().map_err(|_| pdf_err())?;
+    if count == 0 {
+        return Err(pdf_err());
+    }
+
+    let _ = progress.send(0.05);
+    let mut outputs: Vec<PathBuf> = Vec::with_capacity(count as usize);
+
+    let result = (|| -> Result<(), String> {
+        for idx in 0..count {
+            let page = doc.GetPage(idx).map_err(|_| pdf_err())?;
+            let size = page.Size().map_err(|_| pdf_err())?;
+            let (dw, dh) = pdf_render_size(size.Width, size.Height);
+            let opts = PdfPageRenderOptions::new().map_err(|_| pdf_err())?;
+            opts.SetDestinationWidth(dw).map_err(|_| pdf_err())?;
+            opts.SetDestinationHeight(dh).map_err(|_| pdf_err())?;
+
+            let stream = InMemoryRandomAccessStream::new().map_err(|_| pdf_err())?;
+            page.RenderWithOptionsToStreamAsync(&stream, &opts)
+                .map_err(|_| pdf_err())?
+                .join()
+                .map_err(|_| pdf_err())?;
+            stream.Seek(0).map_err(|_| pdf_err())?;
+
+            let decoder = BitmapDecoder::CreateAsync(&stream)
+                .map_err(|_| pdf_err())?
+                .join()
+                .map_err(|_| pdf_err())?;
+            let w = decoder.PixelWidth().map_err(|_| pdf_err())?;
+            let h = decoder.PixelHeight().map_err(|_| pdf_err())?;
+            if w == 0 || h == 0 {
+                return Err(pdf_err());
+            }
+            let transform = BitmapTransform::new().map_err(|_| pdf_err())?;
+            let data = decoder
+                .GetPixelDataTransformedAsync(
+                    BitmapPixelFormat::Bgra8,
+                    BitmapAlphaMode::Straight,
+                    &transform,
+                    ExifOrientationMode::RespectExifOrientation,
+                    ColorManagementMode::DoNotColorManage,
+                )
+                .map_err(|_| pdf_err())?
+                .join()
+                .map_err(|_| pdf_err())?;
+            let bgra = data.DetachPixelData().map_err(|_| pdf_err())?.to_vec();
+            if bgra.len() != (w * h * 4) as usize {
+                return Err(pdf_err());
+            }
+
+            let bytes = wic::encode(fmt, &Image { w, h, bgra })?;
+            let out = output_for_page(src, target, idx as usize, count as usize)?;
+            write_new(&out, &bytes)?;
+            outputs.push(out);
+
+            let _ = progress.send(0.05 + 0.90 * ((idx + 1) as f32 / count as f32));
+        }
+        Ok(())
+    })();
+
+    if let Err(e) = result {
+        for p in outputs {
+            let _ = drop_pending(&p);
+        }
+        return Err(e);
+    }
+    Ok(outputs)
 }
 
 fn image_to(
@@ -1123,8 +1335,11 @@ mod tests {
         assert_eq!(&bgr[..6], &[255, 255, 255, 0, 0, 255]);
     }
 
+    static PENDING_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn converts_png_through_wic_and_into_pdf_with_save_discard_and_security() {
+        let _guard = PENDING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("keby-native-wic-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("pic.png");
@@ -1294,6 +1509,7 @@ mod tests {
             Outcome {
                 source: batch[0].1.clone(),
                 output: Some(r"C:\temp\a.pdf".into()),
+                extra_outputs: Vec::new(),
                 error: None,
             },
         );
@@ -1302,6 +1518,7 @@ mod tests {
             Outcome {
                 source: batch[1].1.clone(),
                 output: None,
+                extra_outputs: Vec::new(),
                 error: Some("Unsupported".into()),
             },
         );
@@ -1332,5 +1549,156 @@ mod tests {
 
         st.clear(En);
         assert!(st.items.is_empty());
+    }
+
+    #[test]
+    fn pdf_render_size_scales_and_caps() {
+        // Normal US Letter (816x1056 DIPs) scales 2x cleanly.
+        assert_eq!(pdf_render_size(816.0, 1056.0), (1632, 2112));
+        // Poster-sized PDF caps longest side at PDF_MAX_DIMENSION preserving aspect ratio.
+        assert_eq!(pdf_render_size(4000.0, 2000.0), (4096, 2048));
+        assert_eq!(pdf_render_size(1000.0, 5000.0), (819, 4096));
+        // Tiny/degenerate dimensions never produce 0.
+        assert_eq!(pdf_render_size(0.0, 0.0), (2, 2));
+    }
+
+    #[test]
+    fn converts_single_and_multipage_pdf_to_images_and_handles_errors() {
+        let _guard = PENDING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("keby-native-pdf2img-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Build real 1-page and 2-page PDFs via WIC JPEG + pdf().
+        let img1 = Image {
+            w: 40,
+            h: 20,
+            bgra: vec![0, 0, 255, 255].repeat(40 * 20), // solid red
+        };
+        let img2 = Image {
+            w: 30,
+            h: 30,
+            bgra: vec![255, 0, 0, 255].repeat(30 * 30), // solid blue
+        };
+        let jpg1 = wic::encode(wic::Format::Jpeg, &img1).unwrap();
+        let jpg2 = wic::encode(wic::Format::Jpeg, &img2).unwrap();
+
+        let one_pdf = dir.join("single.pdf");
+        std::fs::write(
+            &one_pdf,
+            pdf(&[Page {
+                w: img1.w,
+                h: img1.h,
+                jpeg: jpg1.clone(),
+            }]),
+        )
+        .unwrap();
+        let one_str = one_pdf.to_string_lossy().into_owned();
+
+        let two_pdf = dir.join("deck.pdf");
+        std::fs::write(
+            &two_pdf,
+            pdf(&[
+                Page {
+                    w: img1.w,
+                    h: img1.h,
+                    jpeg: jpg1,
+                },
+                Page {
+                    w: img2.w,
+                    h: img2.h,
+                    jpeg: jpg2,
+                },
+            ]),
+        )
+        .unwrap();
+        let two_str = two_pdf.to_string_lossy().into_owned();
+
+        // 1-page PDF -> PNG, JPG, BMP, TIFF (after WIC has already initialized STA on this thread).
+        for target in [
+            ConvertTarget::Png,
+            ConvertTarget::Jpg,
+            ConvertTarget::Bmp,
+            ConvertTarget::Tiff,
+        ] {
+            let last = std::cell::Cell::new(0.0f32);
+            let r = convert(std::slice::from_ref(&one_str), target, En, &|p| {
+                let f = p.progress.unwrap();
+                assert!(f >= last.get(), "progress went backwards for {target:?}");
+                last.set(f);
+            });
+            assert_eq!(last.get(), 1.0);
+            assert!(r[0].extra_outputs.is_empty(), "{target:?}");
+            let out = r[0]
+                .output
+                .clone()
+                .unwrap_or_else(|| panic!("{target:?}: {:?}", r[0].error));
+            assert_eq!(file_name(&out), format!("single.{}", target_ext(target)));
+            let decoded = wic::decode(Path::new(&out), En).unwrap();
+            assert_eq!((decoded.w, decoded.h), (80, 40), "{target:?}");
+            discard(&out, En).unwrap();
+        }
+
+        // 2-page PDF -> PNG and JPG: produces `(p1)` and `(p2)` and expands in ConvertState.
+        let r_multi = convert(std::slice::from_ref(&two_str), ConvertTarget::Png, En, &|_| {});
+        let p1 = r_multi[0]
+            .output
+            .clone()
+            .unwrap_or_else(|| panic!("multi-page PNG failed: {:?}", r_multi[0].error));
+        assert_eq!(r_multi[0].extra_outputs.len(), 1);
+        let p2 = r_multi[0].extra_outputs[0].clone();
+        assert_eq!(file_name(&p1), "deck (p1).png");
+        assert_eq!(file_name(&p2), "deck (p2).png");
+        let d1 = wic::decode(Path::new(&p1), En).unwrap();
+        let d2 = wic::decode(Path::new(&p2), En).unwrap();
+        assert_eq!((d1.w, d1.h), (80, 40));
+        assert_eq!((d2.w, d2.h), (60, 60));
+
+        // ConvertState expands multi-page outcome into 2 pending items and saves both next to original.
+        let mut st = ConvertState::default();
+        let batch = st.enqueue(std::slice::from_ref(&two_str));
+        st.apply_outcome(batch[0].0, r_multi[0].clone());
+        st.finish_job();
+        assert_eq!(st.pending_count(), 2);
+        assert_eq!(st.items.len(), 2);
+        assert_ne!(st.items[0].id, st.items[1].id);
+        let saved = st.save_all(En);
+        assert_eq!(saved.len(), 2);
+        assert!(dir.join("deck (p1).png").is_file());
+        assert!(dir.join("deck (p2).png").is_file());
+        assert_eq!(st.pending_count(), 0);
+
+        // 2-page PDF -> JPG works too.
+        let r_jpg = convert(std::slice::from_ref(&two_str), ConvertTarget::Jpg, En, &|_| {});
+        let j1 = r_jpg[0].output.as_deref().unwrap();
+        let j2 = r_jpg[0].extra_outputs[0].as_str();
+        assert_eq!(file_name(j1), "deck (p1).jpg");
+        assert_eq!(file_name(j2), "deck (p2).jpg");
+        assert!(wic::decode(Path::new(j1), En).is_ok());
+        assert!(wic::decode(Path::new(j2), En).is_ok());
+        discard(j1, En).unwrap();
+        discard(j2, En).unwrap();
+
+        // PDF -> PDF rejected as Already PDF (EN & ID).
+        let r_same_en = convert(std::slice::from_ref(&one_str), ConvertTarget::Pdf, En, &|_| {});
+        assert_eq!(r_same_en[0].error.as_deref(), Some("Already PDF"));
+        assert!(r_same_en[0].output.is_none());
+        let r_same_id = convert(std::slice::from_ref(&one_str), ConvertTarget::Pdf, Id, &|_| {});
+        assert_eq!(r_same_id[0].error.as_deref(), Some("Sudah PDF"));
+
+        // Corrupt PDF fails cleanly in EN & ID.
+        let bad_pdf = dir.join("corrupt.pdf");
+        std::fs::write(&bad_pdf, b"not a valid pdf file").unwrap();
+        let bad_str = bad_pdf.to_string_lossy().into_owned();
+        let r_bad_en = convert(std::slice::from_ref(&bad_str), ConvertTarget::Png, En, &|_| {});
+        assert_eq!(r_bad_en[0].error.as_deref(), Some("Couldn't read this PDF"));
+        assert!(r_bad_en[0].output.is_none());
+        let r_bad_id = convert(std::slice::from_ref(&bad_str), ConvertTarget::Jpg, Id, &|_| {});
+        assert_eq!(r_bad_id[0].error.as_deref(), Some("PDF ini nggak bisa dibaca"));
+
+        // Missing PDF fails cleanly as Not a file.
+        let r_miss = convert(&[r"C:\definitely\missing.pdf".into()], ConvertTarget::Png, En, &|_| {});
+        assert_eq!(r_miss[0].error.as_deref(), Some("Not a file"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
