@@ -1,27 +1,75 @@
 //! Win32 helpers: monitor geometry and the island window's style/placement.
 
-use std::ffi::c_void;
+use std::{
+    ffi::c_void,
+    sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering},
+};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::core::BOOL;
 use windows::Win32::{
-    Foundation::{HWND, LPARAM, POINT, RECT},
+    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::{
-        EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTOPRIMARY,
+        EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+        MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
     },
     System::Threading::{AttachThreadInput, GetCurrentThreadId},
     UI::{
         HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::{
-            BringWindowToTop, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-            GetWindowThreadProcessId, IsIconic, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-            ShowWindow, ShowWindowAsync, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER,
-            SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNA, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-            WS_EX_TRANSPARENT,
+            BringWindowToTop, CallWindowProcW, DefWindowProcW, GetCursorPos, GetForegroundWindow,
+            GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, SetForegroundWindow,
+            SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync, GWLP_WNDPROC, GWL_EXSTYLE,
+            HWND_NOTOPMOST, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW,
+            SW_SHOWNA, WINDOWPOS, WM_WINDOWPOSCHANGING, WNDPROC, WS_EX_APPWINDOW, WS_EX_LAYERED,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
         },
     },
 };
+
+static ANCHOR_X: AtomicI32 = AtomicI32::new(0);
+static ANCHOR_Y: AtomicI32 = AtomicI32::new(0);
+static ANCHOR_LOCKED: AtomicBool = AtomicBool::new(false);
+static ORIG_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+
+/// Rewrites external `SetWindowPos` moves (e.g. top menu bars like MyDockFinder pushing windows
+/// below their 30px bar) back to Keby's locked top-edge anchor before DWM moves a pixel.
+fn clamp_windowpos(locked: bool, target: (i32, i32), flags: u32, x: &mut i32, y: &mut i32) {
+    if locked && (flags & SWP_NOMOVE.0) == 0 {
+        *x = target.0;
+        *y = target.1;
+    }
+}
+
+fn should_force_topmost(locked: bool, flags: u32) -> bool {
+    locked && (flags & (SWP_NOZORDER.0 | SWP_HIDEWINDOW.0)) == 0
+}
+
+unsafe extern "system" fn anchor_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let orig = ORIG_WNDPROC.load(Ordering::Acquire);
+    let res = if orig != 0 {
+        let proc: WNDPROC = unsafe { std::mem::transmute(orig) };
+        unsafe { CallWindowProcW(proc, hwnd, msg, wparam, lparam) }
+    } else {
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    };
+    if msg == WM_WINDOWPOSCHANGING && lparam.0 != 0 {
+        let wp = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+        let locked = ANCHOR_LOCKED.load(Ordering::Acquire);
+        let target = (ANCHOR_X.load(Ordering::Relaxed), ANCHOR_Y.load(Ordering::Relaxed));
+        clamp_windowpos(locked, target, wp.flags.0, &mut wp.x, &mut wp.y);
+        if should_force_topmost(locked, wp.flags.0) {
+            wp.hwndInsertAfter = HWND_TOPMOST;
+        }
+    }
+    res
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Monitor {
@@ -73,16 +121,29 @@ pub fn monitor_names() -> Vec<String> {
     list.into_iter().map(|(name, _)| name).collect()
 }
 
-/// The monitor called `name`; the primary one when the name is empty or that screen is unplugged.
-pub fn monitor_named(name: &str) -> Option<Monitor> {
-    if !name.is_empty() {
-        let mut list: Vec<(String, HMONITOR)> = Vec::new();
-        unsafe { EnumDisplayMonitors(None, None, Some(collect), LPARAM(&mut list as *mut _ as isize)) }.ok().ok();
-        if let Some(m) = list.iter().find(|(n, _)| n == name).and_then(|(_, h)| describe(*h)) {
+/// The monitor currently containing the mouse cursor, falling back to the primary monitor.
+pub fn active_monitor() -> Option<Monitor> {
+    let mut pt = POINT::default();
+    if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+        if let Some(m) = describe(unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) }) {
             return Some(m);
         }
     }
     primary_monitor()
+}
+
+/// The monitor called `name`; the active monitor (under the cursor) when `name` is empty,
+/// or the primary monitor if a named screen is unplugged.
+pub fn monitor_named(name: &str) -> Option<Monitor> {
+    if name.is_empty() {
+        return active_monitor();
+    }
+    let mut list: Vec<(String, HMONITOR)> = Vec::new();
+    unsafe { EnumDisplayMonitors(None, None, Some(collect), LPARAM(&mut list as *mut _ as isize)) }.ok().ok();
+    list.iter()
+        .find(|(n, _)| n == name)
+        .and_then(|(_, h)| describe(*h))
+        .or_else(primary_monitor)
 }
 
 pub fn hwnd_of(window: &slint::Window) -> Option<HWND> {
@@ -92,11 +153,22 @@ pub fn hwnd_of(window: &slint::Window) -> Option<HWND> {
     }
 }
 
-/// Hide from the taskbar and Alt+Tab, never take focus, stay on top, and snap to (x, y).
+/// Hide from the taskbar and Alt+Tab, never take focus, lock the anchor against external top
+/// bars (e.g. MyDockFinder), stay on top, and snap to (x, y).
 pub fn tune(hwnd: HWND, x: i32, y: i32) -> windows::core::Result<()> {
+    ANCHOR_X.store(x, Ordering::Relaxed);
+    ANCHOR_Y.store(y, Ordering::Relaxed);
+    ANCHOR_LOCKED.store(true, Ordering::Release);
     unsafe {
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize;
+        let ex = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & !(WS_EX_APPWINDOW.0 as isize))
+            | (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+        if ORIG_WNDPROC.load(Ordering::Acquire) == 0 {
+            let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, anchor_wnd_proc as *const () as isize);
+            if prev != 0 {
+                ORIG_WNDPROC.store(prev, Ordering::Release);
+            }
+        }
         SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING)
     }
 }
@@ -129,17 +201,21 @@ pub fn raise(hwnd: HWND) {
     }
 }
 
-/// Async, like `raise`. `SWP_NOSENDCHANGING` stops Windows/winit from clamping flush-top or overhanging coordinates.
+/// Async, like `raise`. Updates the locked anchor before moving and re-asserts topmost so the
+/// notch stays flush at the top edge above external bars even after switching monitors.
 pub fn move_to(hwnd: HWND, x: i32, y: i32) {
+    ANCHOR_X.store(x, Ordering::Relaxed);
+    ANCHOR_Y.store(y, Ordering::Relaxed);
+    ANCHOR_LOCKED.store(true, Ordering::Release);
     unsafe {
         let _ = SetWindowPos(
             hwnd,
-            None,
+            Some(HWND_TOPMOST),
             x,
             y,
             0,
             0,
-            SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSENDCHANGING | SWP_ASYNCWINDOWPOS,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_ASYNCWINDOWPOS,
         );
     }
 }
@@ -178,5 +254,33 @@ pub fn cursor_state(hwnd: HWND) -> Option<(POINT, RECT, f64)> {
         GetCursorPos(&mut pt).ok()?;
         GetWindowRect(hwnd, &mut r).ok()?;
         Some((pt, r, GetDpiForWindow(hwnd) as f64 / 96.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clamp_windowpos_locks_external_moves_to_anchor() {
+        let (mut x, mut y) = (253, 30);
+        clamp_windowpos(true, (253, 0), 0, &mut x, &mut y);
+        assert_eq!((x, y), (253, 0));
+
+        // Respects SWP_NOMOVE and unlocked state.
+        let (mut x2, mut y2) = (253, 30);
+        clamp_windowpos(true, (253, 0), SWP_NOMOVE.0, &mut x2, &mut y2);
+        assert_eq!((x2, y2), (253, 30));
+
+        clamp_windowpos(false, (253, 0), 0, &mut x2, &mut y2);
+        assert_eq!((x2, y2), (253, 30));
+    }
+
+    #[test]
+    fn force_topmost_skips_hide_and_nozorder() {
+        assert!(should_force_topmost(true, 0));
+        assert!(!should_force_topmost(true, SWP_NOZORDER.0));
+        assert!(!should_force_topmost(true, SWP_HIDEWINDOW.0));
+        assert!(!should_force_topmost(false, 0));
     }
 }

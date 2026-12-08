@@ -31,10 +31,10 @@ fn pair(key: &str) -> Option<(&'static str, &'static str)> {
         "set.position" => ("Position", "Posisi"),
         "set.monitor" => ("Screen", "Layar"),
         "set.monitorHint" => (
-            "If the chosen screen is unplugged, the island moves to the primary one.",
-            "Kalau layar yang dipilih dicabut, island pindah ke layar utama.",
+            "Active screen follows your cursor across monitors; picking a screen pins the island there.",
+            "Layar aktif mengikuti kursor antar monitor; memilih layar tertentu mengunci island di sana.",
         ),
-        "set.monitorPrimary" => ("Primary", "Utama"),
+        "set.monitorPrimary" => ("Active screen", "Layar aktif"),
         "set.monitorN" => ("Screen {n}", "Layar {n}"),
         "set.offset" => ("Horizontal position", "Posisi horizontal"),
         "set.offsetCenter" => ("Centre", "Tengah"),

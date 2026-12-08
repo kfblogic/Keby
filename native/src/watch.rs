@@ -196,16 +196,23 @@ fn run(raw: isize, pill: SharedPill, placement: SharedPlacement, mut monitor: Op
             }
             // Windows nudges the window down on its first show, and monitor/DPI changes move it.
             let p = placement.read().unwrap_or_else(|e| e.into_inner()).clone();
-            if let Some(m) = win::monitor_named(&p.monitor) {
+            // Follow the active monitor when no fixed screen is chosen, but never jump mid-hover.
+            let target_mon = if p.monitor.is_empty() && was_inside.unwrap_or(false) {
+                monitor.or_else(win::active_monitor)
+            } else {
+                win::monitor_named(&p.monitor)
+            };
+            if let Some(m) = target_mon {
                 let (k, (x, y)) = target(m, &p);
-                if monitor != Some(m) {
+                let switched = monitor != Some(m);
+                if switched {
                     monitor = Some(m);
                     log::info!("monitor {m:?}, auto factor {k}");
                     if slint::invoke_from_event_loop(move || Island::with(|i| i.set_auto_k(k))).is_err() {
                         return;
                     }
                 }
-                if !hidden {
+                if !hidden || switched {
                     if let Some(r) = win::rect_of(hwnd) {
                         match anchor.check((r.left, r.top), (x, y), tick) {
                             AnchorAction::None => {}
