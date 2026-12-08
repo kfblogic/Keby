@@ -28,35 +28,47 @@ use crate::{
 const TICK: Duration = Duration::from_millis(16);
 /// Stop retrying `SetWindowPos` after this many consecutive misses on the same target (OS clamped it).
 const MAX_ANCHOR_RETRIES: u8 = 3;
+/// Window (~10 s at ~60 Hz) for detecting an external bar/WM repeatedly pushing the island away.
+const BOUNCE_WINDOW_TICKS: u32 = 600;
+/// Yield after this many back-and-forth bounces within `BOUNCE_WINDOW_TICKS` to avoid jitter/flicker.
+const MAX_BOUNCES: u8 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AnchorAction {
-    /// Already at target or settled at an OS-clamped position.
+    /// Already at target or settled at an OS/WM-controlled position.
     None,
     /// Move the window; `log` is true only on the first attempt for a target or after genuine drift.
     Move { log: bool },
-    /// Retries exhausted while OS held the window at `actual`; stop until target or position changes.
+    /// Retries or tug-of-war bounces exhausted; stay at `actual` until target or position changes.
     Settled,
 }
 
-/// Stabilizes `SetWindowPos` re-anchoring so async moves and OS rect clamping never spam moves or logs.
+/// Stabilizes `SetWindowPos` re-anchoring so async moves, OS rect clamping, and top-bar/WM
+/// tug-of-war oscillations never jitter the notch or spam logs.
 #[derive(Debug, Default)]
 struct AnchorTracker {
     last_wanted: Option<(i32, i32)>,
     settled_at: Option<(i32, i32)>,
     attempts: u8,
+    bounces: u8,
+    last_bounce_tick: u32,
 }
 
 impl AnchorTracker {
-    fn check(&mut self, actual: (i32, i32), wanted: (i32, i32)) -> AnchorAction {
+    fn check(&mut self, actual: (i32, i32), wanted: (i32, i32), tick: u32) -> AnchorAction {
         if self.last_wanted != Some(wanted) {
             self.last_wanted = Some(wanted);
             self.settled_at = None;
             self.attempts = 0;
+            self.bounces = 0;
+            self.last_bounce_tick = 0;
         }
         if actual == wanted {
             self.settled_at = None;
             self.attempts = 0;
+            if self.bounces > 0 && tick.wrapping_sub(self.last_bounce_tick) > BOUNCE_WINDOW_TICKS {
+                self.bounces = 0;
+            }
             return AnchorAction::None;
         }
         if let Some(settled) = self.settled_at {
@@ -66,14 +78,27 @@ impl AnchorTracker {
             // Genuine external drift away from the previously settled position.
             self.settled_at = None;
             self.attempts = 0;
+            self.bounces = 0;
+        }
+        if self.attempts == 0 {
+            if self.bounces > 0 && tick.wrapping_sub(self.last_bounce_tick) <= BOUNCE_WINDOW_TICKS {
+                self.bounces = self.bounces.saturating_add(1);
+            } else {
+                self.bounces = 1;
+            }
+            self.last_bounce_tick = tick;
+            if self.bounces > MAX_BOUNCES {
+                self.settled_at = Some(actual);
+                return AnchorAction::Settled;
+            }
         }
         if self.attempts >= MAX_ANCHOR_RETRIES {
             self.settled_at = Some(actual);
             return AnchorAction::Settled;
         }
-        let first = self.attempts == 0;
+        let log = self.attempts == 0 && self.bounces == 1;
         self.attempts += 1;
-        AnchorAction::Move { log: first }
+        AnchorAction::Move { log }
     }
 }
 
@@ -182,7 +207,7 @@ fn run(raw: isize, pill: SharedPill, placement: SharedPlacement, mut monitor: Op
                 }
                 if !hidden {
                     if let Some(r) = win::rect_of(hwnd) {
-                        match anchor.check((r.left, r.top), (x, y)) {
+                        match anchor.check((r.left, r.top), (x, y), tick) {
                             AnchorAction::None => {}
                             AnchorAction::Move { log } => {
                                 if log {
@@ -191,7 +216,7 @@ fn run(raw: isize, pill: SharedPill, placement: SharedPlacement, mut monitor: Op
                                 win::move_to(hwnd, x, y);
                             }
                             AnchorAction::Settled => {
-                                log::debug!("anchor settled at ({}, {}) (wanted ({x}, {y})); stopping retries", r.left, r.top);
+                                log::info!("anchor settled at ({}, {}) (wanted ({x}, {y})); yielding to avoid flicker", r.left, r.top);
                             }
                         }
                     }
@@ -235,48 +260,66 @@ mod tests {
     #[test]
     fn anchor_does_nothing_when_already_placed() {
         let mut t = AnchorTracker::default();
-        assert_eq!(t.check((395, 0), (395, 0)), AnchorAction::None);
-        assert_eq!(t.check((395, 0), (395, 0)), AnchorAction::None);
+        assert_eq!(t.check((395, 0), (395, 0), 6), AnchorAction::None);
+        assert_eq!(t.check((395, 0), (395, 0), 12), AnchorAction::None);
     }
 
     #[test]
-    fn anchor_logs_once_across_async_retries_and_resets_when_reached() {
+    fn anchor_logs_once_across_async_retries_and_resets_after_quiet_period() {
         let mut t = AnchorTracker::default();
-        assert_eq!(t.check((395, 8), (395, 0)), AnchorAction::Move { log: true });
+        assert_eq!(t.check((395, 8), (395, 0), 6), AnchorAction::Move { log: true });
         // Async SetWindowPos still pending on the next tick: retry silently without info log spam.
-        assert_eq!(t.check((395, 8), (395, 0)), AnchorAction::Move { log: false });
-        // Window arrives at target.
-        assert_eq!(t.check((395, 0), (395, 0)), AnchorAction::None);
-        // A later external nudge logs again cleanly.
-        assert_eq!(t.check((395, 12), (395, 0)), AnchorAction::Move { log: true });
+        assert_eq!(t.check((395, 8), (395, 0), 12), AnchorAction::Move { log: false });
+        // Window arrives at target and stays there past the bounce window.
+        assert_eq!(t.check((395, 0), (395, 0), 18), AnchorAction::None);
+        assert_eq!(t.check((395, 0), (395, 0), 700), AnchorAction::None);
+        // A much later external nudge logs again cleanly.
+        assert_eq!(t.check((395, 12), (395, 0), 706), AnchorAction::Move { log: true });
+    }
+
+    #[test]
+    fn anchor_yields_on_tug_of_war_oscillation() {
+        let mut t = AnchorTracker::default();
+        // Top bar pushes island to y=30 every ~1s (60 ticks) even though move_to(y=0) succeeds briefly.
+        assert_eq!(t.check((253, 30), (253, 0), 60), AnchorAction::Move { log: true });
+        assert_eq!(t.check((253, 0), (253, 0), 66), AnchorAction::None);
+        // Second bounce within 10s retries silently without spamming logs.
+        assert_eq!(t.check((253, 30), (253, 0), 120), AnchorAction::Move { log: false });
+        assert_eq!(t.check((253, 0), (253, 0), 126), AnchorAction::None);
+        // Third bounce within 10s yields at (253, 30) so the notch stops jittering.
+        assert_eq!(t.check((253, 30), (253, 0), 180), AnchorAction::Settled);
+        assert_eq!(t.check((253, 30), (253, 0), 240), AnchorAction::None);
+        assert_eq!(t.check((253, 30), (253, 0), 300), AnchorAction::None);
+        // Changing placement target resets and tries the new target.
+        assert_eq!(t.check((253, 30), (300, 0), 360), AnchorAction::Move { log: true });
     }
 
     #[test]
     fn anchor_settles_and_stops_spam_when_os_clamps_rect() {
         let mut t = AnchorTracker::default();
-        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::Move { log: true });
-        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::Move { log: false });
-        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::Move { log: false });
-        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::Settled);
+        assert_eq!(t.check((0, 0), (-29, 0), 6), AnchorAction::Move { log: true });
+        assert_eq!(t.check((0, 0), (-29, 0), 12), AnchorAction::Move { log: false });
+        assert_eq!(t.check((0, 0), (-29, 0), 18), AnchorAction::Move { log: false });
+        assert_eq!(t.check((0, 0), (-29, 0), 24), AnchorAction::Settled);
         // Subsequent ticks stay quiet, including +/-1px frame jitter.
-        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::None);
-        assert_eq!(t.check((1, 0), (-29, 0)), AnchorAction::None);
+        assert_eq!(t.check((0, 0), (-29, 0), 30), AnchorAction::None);
+        assert_eq!(t.check((1, 0), (-29, 0), 36), AnchorAction::None);
     }
 
     #[test]
     fn anchor_retries_on_target_change_or_genuine_drift() {
         let mut t = AnchorTracker::default();
-        for _ in 0..MAX_ANCHOR_RETRIES {
-            let _ = t.check((0, 0), (-29, 0));
+        for i in 0..MAX_ANCHOR_RETRIES {
+            let _ = t.check((0, 0), (-29, 0), 6 * (i as u32 + 1));
         }
-        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::Settled);
+        assert_eq!(t.check((0, 0), (-29, 0), 30), AnchorAction::Settled);
         // Changing monitor/offset resets the settled state.
-        assert_eq!(t.check((0, 0), (120, 0)), AnchorAction::Move { log: true });
+        assert_eq!(t.check((0, 0), (120, 0), 36), AnchorAction::Move { log: true });
         // Settle again at (0, 0), then simulate genuine external drift (>1px).
-        for _ in 1..MAX_ANCHOR_RETRIES {
-            let _ = t.check((0, 0), (120, 0));
+        for i in 1..MAX_ANCHOR_RETRIES {
+            let _ = t.check((0, 0), (120, 0), 36 + 6 * i as u32);
         }
-        assert_eq!(t.check((0, 0), (120, 0)), AnchorAction::Settled);
-        assert_eq!(t.check((0, 24), (120, 0)), AnchorAction::Move { log: true });
+        assert_eq!(t.check((0, 0), (120, 0), 60), AnchorAction::Settled);
+        assert_eq!(t.check((0, 24), (120, 0), 66), AnchorAction::Move { log: true });
     }
 }
