@@ -116,6 +116,7 @@ pub fn pill_style(
     hud_active: bool,
     calendar_open: bool,
     toast_active: bool,
+    hovered: bool,
 ) -> PillStyle {
     // Auto-hide: the resting pill is a thin tab unless a HUD indicator or toast pops it out.
     let tab = s.auto_hide && mode == IslandMode::Compact && !hud_active && !toast_active;
@@ -136,6 +137,7 @@ pub fn pill_style(
         tab,
         expanded: mode == IslandMode::Expanded,
         dropping: mode == IslandMode::Drop,
+        hovered,
         mascot: s.mascot_enabled,
         playing: media.playing(s),
         ground: color(palette::lamp_ground(s.theme, s.color_preset, &s.color_custom, song)),
@@ -631,7 +633,7 @@ impl Island {
 
     fn apply(&self) {
         self.sync_translate();
-        let stage = self.stage(self.mode.get());
+        let stage = self.stage_with(self.mode.get(), self.hovered.get());
         let (playing, asleep, hud_active, toast_active, weather_err, weather_load, clip_reading, claude_working, convert_busy, tr_err, tr_load) = {
             let s = self.settings.borrow();
             let m = self.media.borrow();
@@ -689,15 +691,19 @@ impl Island {
         );
     }
 
-    /// The cursor entered or left the pill. Restarting the timer cancels the pending change.
+    /// The cursor entered or left the pill. Updates hover visual feedback immediately before
+    /// starting the open/close timer, and restarting the timer cancels any pending mode change.
     pub fn hover(self: &Rc<Self>, inside: bool) {
         if !inside && (shell::is_dragging_out() || self.translate.borrow().is_focused()) {
             return;
         }
-        self.hovered.set(inside);
+        let changed = self.hovered.replace(inside) != inside;
         if inside {
             self.peeking.set(false);
             self.peek_timer.stop();
+        }
+        if changed {
+            self.apply();
         }
         let (island, event) = (self.clone(), if inside { IslandEvent::HoverEnter } else { IslandEvent::HoverLeave });
         self.hover_timer.start(TimerMode::SingleShot, if inside { HOVER_OPEN } else { HOVER_CLOSE }, move || {
@@ -1805,6 +1811,10 @@ impl Island {
     /// The pill as it is now (for the preview in Settings, in `mode`): its style, the Music view
     /// and the rail.
     pub fn stage(&self, mode: IslandMode) -> Stage {
+        self.stage_with(mode, false)
+    }
+
+    fn stage_with(&self, mode: IslandMode, hovered: bool) -> Stage {
         let lyrics_open = self.lyrics_box_open();
         let calendar_open = self.tab.get() == TAB_CALENDAR || self.tab.get() == TAB_TRANSLATE;
         let s = self.settings.borrow();
@@ -1821,7 +1831,7 @@ impl Island {
         };
         let pop_out = toast.is_some() || c.has_pending_request() || n.current.is_some();
         Stage {
-            style: pill_style(&s, mode, k, &m, lyrics_open, hud.is_some(), calendar_open, pop_out),
+            style: pill_style(&s, mode, k, &m, lyrics_open, hud.is_some(), calendar_open, pop_out, hovered),
             music: music::view(&s, &m, media::now_ms(), lyrics_open, k),
             hud: hud::view(s.language, hud.as_ref()),
             toast: toast_view,
@@ -1897,7 +1907,17 @@ mod tests {
     }
 
     fn style(s: &Settings, mode: IslandMode, k: f64) -> PillStyle {
-        pill_style(s, mode, k, &MediaState::default(), false, false, false, false)
+        pill_style(s, mode, k, &MediaState::default(), false, false, false, false, false)
+    }
+
+    #[test]
+    fn hover_reaches_style_without_changing_hit_area() {
+        let s = Settings::default();
+        let rest = pill_style(&s, IslandMode::Compact, 1.0, &MediaState::default(), false, false, false, false, false);
+        let hovered = pill_style(&s, IslandMode::Compact, 1.0, &MediaState::default(), false, false, false, false, true);
+        assert!(!rest.hovered && hovered.hovered);
+        assert_eq!((rest.width, rest.height), (hovered.width, hovered.height));
+        assert_eq!(hovered.anim, ANIM.as_millis() as i64);
     }
 
     #[test]
@@ -1937,7 +1957,7 @@ mod tests {
     fn a_playing_song_takes_over_the_pill_and_its_colours() {
         let s = Settings::default();
         let mut m = MediaState::default();
-        assert!(!pill_style(&s, IslandMode::Compact, 1.0, &m, false, false, false, false).playing);
+        assert!(!pill_style(&s, IslandMode::Compact, 1.0, &m, false, false, false, false, false).playing);
         m.now = Some(NowPlaying {
             app: "Spotify".into(),
             title: "t".into(),
@@ -1953,25 +1973,25 @@ mod tests {
             track_key: "k".into(),
         });
         m.song = Some(palette::Song { tint: [200, 50, 50], pair: Some(([80, 20, 20], [20, 20, 80])) });
-        let st = pill_style(&s, IslandMode::Compact, 1.0, &m, false, false, false, false);
+        let st = pill_style(&s, IslandMode::Compact, 1.0, &m, false, false, false, false, false);
         assert!(st.playing);
         // The lamp's light is the song's, lifted: (236, 121, 121).
         assert_eq!(st.light, Color::from_rgb_u8(236, 121, 121));
         // Not following: the preset's light, though the song still plays.
-        let own = pill_style(&Settings { color_follow_music: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false, false, false, false);
+        let own = pill_style(&Settings { color_follow_music: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false, false, false, false, false);
         assert!(own.playing && own.light != st.light);
         // The feature off: nothing plays as far as the pill is concerned.
-        assert!(!pill_style(&Settings { music_enabled: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false, false, false, false).playing);
+        assert!(!pill_style(&Settings { music_enabled: false, ..s.clone() }, IslandMode::Compact, 1.0, &m, false, false, false, false, false).playing);
         // Open lyrics widens only the expanded panel.
-        let wide = pill_style(&s, IslandMode::Expanded, 1.0, &m, true, false, false, false);
+        let wide = pill_style(&s, IslandMode::Expanded, 1.0, &m, true, false, false, false, false);
         assert_eq!((wide.width, wide.panel_width), (740.0, 740.0));
         // Calendar tab uses the larger 620x416 panel size.
-        let cal = pill_style(&s, IslandMode::Expanded, 1.0, &m, false, false, true, false);
+        let cal = pill_style(&s, IslandMode::Expanded, 1.0, &m, false, false, true, false, false);
         assert_eq!((cal.width, cal.height, cal.panel_width, cal.panel_height), (620.0, 416.0, 620.0, 416.0));
         // A HUD or toast pops an auto-hidden resting pill back out.
         let hidden = Settings { auto_hide: true, ..s };
-        assert!(pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, false, false, false).tab);
-        assert!(!pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, true, false, false).tab);
-        assert!(!pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, false, false, true).tab);
+        assert!(pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, false, false, false, false).tab);
+        assert!(!pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, true, false, false, false).tab);
+        assert!(!pill_style(&hidden, IslandMode::Compact, 1.0, &m, false, false, false, true, false).tab);
     }
 }

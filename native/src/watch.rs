@@ -26,6 +26,56 @@ use crate::{
 };
 
 const TICK: Duration = Duration::from_millis(16);
+/// Stop retrying `SetWindowPos` after this many consecutive misses on the same target (OS clamped it).
+const MAX_ANCHOR_RETRIES: u8 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AnchorAction {
+    /// Already at target or settled at an OS-clamped position.
+    None,
+    /// Move the window; `log` is true only on the first attempt for a target or after genuine drift.
+    Move { log: bool },
+    /// Retries exhausted while OS held the window at `actual`; stop until target or position changes.
+    Settled,
+}
+
+/// Stabilizes `SetWindowPos` re-anchoring so async moves and OS rect clamping never spam moves or logs.
+#[derive(Debug, Default)]
+struct AnchorTracker {
+    last_wanted: Option<(i32, i32)>,
+    settled_at: Option<(i32, i32)>,
+    attempts: u8,
+}
+
+impl AnchorTracker {
+    fn check(&mut self, actual: (i32, i32), wanted: (i32, i32)) -> AnchorAction {
+        if self.last_wanted != Some(wanted) {
+            self.last_wanted = Some(wanted);
+            self.settled_at = None;
+            self.attempts = 0;
+        }
+        if actual == wanted {
+            self.settled_at = None;
+            self.attempts = 0;
+            return AnchorAction::None;
+        }
+        if let Some(settled) = self.settled_at {
+            if (actual.0 - settled.0).abs() <= 1 && (actual.1 - settled.1).abs() <= 1 {
+                return AnchorAction::None;
+            }
+            // Genuine external drift away from the previously settled position.
+            self.settled_at = None;
+            self.attempts = 0;
+        }
+        if self.attempts >= MAX_ANCHOR_RETRIES {
+            self.settled_at = Some(actual);
+            return AnchorAction::Settled;
+        }
+        let first = self.attempts == 0;
+        self.attempts += 1;
+        AnchorAction::Move { log: first }
+    }
+}
 
 /// The tray's "Hide island": the watcher keeps the window hidden while this is set.
 pub static USER_HIDDEN: AtomicBool = AtomicBool::new(false);
@@ -87,6 +137,7 @@ fn run(raw: isize, pill: SharedPill, placement: SharedPlacement, mut monitor: Op
     let mut last_cover = String::new();
     let mut was_inside: Option<bool> = None;
     let mut last_cursor = (i32::MIN, i32::MIN);
+    let mut anchor = AnchorTracker::default();
     loop {
         std::thread::sleep(TICK);
         tick = tick.wrapping_add(1);
@@ -96,24 +147,6 @@ fn run(raw: isize, pill: SharedPill, placement: SharedPlacement, mut monitor: Op
             win::raise(hwnd);
         }
         if tick % 6 == 0 {
-            // Windows nudges the window down on its first show, and monitor/DPI changes move it.
-            let p = placement.read().unwrap_or_else(|e| e.into_inner()).clone();
-            if let Some(m) = win::monitor_named(&p.monitor) {
-                let (k, (x, y)) = target(m, &p);
-                if monitor != Some(m) {
-                    monitor = Some(m);
-                    log::info!("monitor {m:?}, auto factor {k}");
-                    if slint::invoke_from_event_loop(move || Island::with(|i| i.set_auto_k(k))).is_err() {
-                        return;
-                    }
-                }
-                if let Some(r) = win::rect_of(hwnd) {
-                    if (r.left, r.top) != (x, y) {
-                        log::info!("re-anchoring from ({}, {}) to ({x}, {y})", r.left, r.top);
-                        win::move_to(hwnd, x, y);
-                    }
-                }
-            }
             // Step aside for fullscreen apps and Win+Shift+S (its toolbar sits right under the notch).
             let fg = unsafe { GetForegroundWindow() };
             if !fg.is_invalid() {
@@ -134,6 +167,34 @@ fn run(raw: isize, pill: SharedPill, placement: SharedPlacement, mut monitor: Op
                 if hide != hidden {
                     hidden = hide;
                     win::show(hwnd, !hide);
+                }
+            }
+            // Windows nudges the window down on its first show, and monitor/DPI changes move it.
+            let p = placement.read().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(m) = win::monitor_named(&p.monitor) {
+                let (k, (x, y)) = target(m, &p);
+                if monitor != Some(m) {
+                    monitor = Some(m);
+                    log::info!("monitor {m:?}, auto factor {k}");
+                    if slint::invoke_from_event_loop(move || Island::with(|i| i.set_auto_k(k))).is_err() {
+                        return;
+                    }
+                }
+                if !hidden {
+                    if let Some(r) = win::rect_of(hwnd) {
+                        match anchor.check((r.left, r.top), (x, y)) {
+                            AnchorAction::None => {}
+                            AnchorAction::Move { log } => {
+                                if log {
+                                    log::info!("re-anchoring from ({}, {}) to ({x}, {y})", r.left, r.top);
+                                }
+                                win::move_to(hwnd, x, y);
+                            }
+                            AnchorAction::Settled => {
+                                log::debug!("anchor settled at ({}, {}) (wanted ({x}, {y})); stopping retries", r.left, r.top);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -164,5 +225,58 @@ fn run(raw: isize, pill: SharedPill, placement: SharedPlacement, mut monitor: Op
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anchor_does_nothing_when_already_placed() {
+        let mut t = AnchorTracker::default();
+        assert_eq!(t.check((395, 0), (395, 0)), AnchorAction::None);
+        assert_eq!(t.check((395, 0), (395, 0)), AnchorAction::None);
+    }
+
+    #[test]
+    fn anchor_logs_once_across_async_retries_and_resets_when_reached() {
+        let mut t = AnchorTracker::default();
+        assert_eq!(t.check((395, 8), (395, 0)), AnchorAction::Move { log: true });
+        // Async SetWindowPos still pending on the next tick: retry silently without info log spam.
+        assert_eq!(t.check((395, 8), (395, 0)), AnchorAction::Move { log: false });
+        // Window arrives at target.
+        assert_eq!(t.check((395, 0), (395, 0)), AnchorAction::None);
+        // A later external nudge logs again cleanly.
+        assert_eq!(t.check((395, 12), (395, 0)), AnchorAction::Move { log: true });
+    }
+
+    #[test]
+    fn anchor_settles_and_stops_spam_when_os_clamps_rect() {
+        let mut t = AnchorTracker::default();
+        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::Move { log: true });
+        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::Move { log: false });
+        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::Move { log: false });
+        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::Settled);
+        // Subsequent ticks stay quiet, including +/-1px frame jitter.
+        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::None);
+        assert_eq!(t.check((1, 0), (-29, 0)), AnchorAction::None);
+    }
+
+    #[test]
+    fn anchor_retries_on_target_change_or_genuine_drift() {
+        let mut t = AnchorTracker::default();
+        for _ in 0..MAX_ANCHOR_RETRIES {
+            let _ = t.check((0, 0), (-29, 0));
+        }
+        assert_eq!(t.check((0, 0), (-29, 0)), AnchorAction::Settled);
+        // Changing monitor/offset resets the settled state.
+        assert_eq!(t.check((0, 0), (120, 0)), AnchorAction::Move { log: true });
+        // Settle again at (0, 0), then simulate genuine external drift (>1px).
+        for _ in 1..MAX_ANCHOR_RETRIES {
+            let _ = t.check((0, 0), (120, 0));
+        }
+        assert_eq!(t.check((0, 0), (120, 0)), AnchorAction::Settled);
+        assert_eq!(t.check((0, 24), (120, 0)), AnchorAction::Move { log: true });
     }
 }

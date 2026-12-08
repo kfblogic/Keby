@@ -23,6 +23,8 @@ export struct PillStyle {
     tab: bool,
     expanded: bool,
     dropping: bool,
+    // Immediate cursor-over-notch state, updated synchronously before hover open/close timers fire.
+    hovered: bool,
     mascot: bool,
     ground: color,
     ink: color,
@@ -371,11 +373,32 @@ export component PillView inherits Rectangle {
     // The glass's sheen along the top edge.
     property <color> sheen: root.pill.light-theme ? #ffffff80 : #ffffff29;
 
+    // Respect `animations: false` (anim == 0ms) across every hover, ear, and content transition.
+    property <bool> animated: root.pill.anim > 0ms;
+    property <duration> hover-dur: root.animated ? 160ms : 0ms;
+    property <duration> fade-fast: root.animated ? 120ms : 0ms;
+    property <duration> fade-med: root.animated ? 160ms : 0ms;
+    property <duration> content-in-dur: root.animated ? 180ms : 0ms;
+    property <duration> content-in-delay: root.animated ? 60ms : 0ms;
+
+    // Immediate hover anticipation before HOVER_OPEN / HOVER_CLOSE timers complete.
+    property <bool> hover-lift: root.pill.hovered && !root.pill.expanded && !root.pill.dropping;
+    property <bool> hover-tuck: !root.pill.hovered && root.pill.expanded && !root.pill.dropping;
+    property <length> target-width: root.pill.width + (root.hover-lift ? (root.pill.tab ? 16px : 12px) : (root.hover-tuck ? -4px : 0px));
+    property <length> target-height: root.pill.height + (root.hover-lift ? (root.pill.tab ? 4px : 3px) : (root.hover-tuck ? -2px : 0px));
+    property <length> target-top: root.pill.top + (root.hover-lift && root.pill.floating ? 1px : 0px);
+    property <length> target-radius: root.hover-lift
+        ? (root.pill.tab ? (root.pill.height + 4px) / 2 : (root.pill.height + 3px) / 2)
+        : root.pill.radius;
+
     opacity: root.pill.opacity;
 
-    // Concave fillets that blend the notch into the screen's top edge.
+    // Concave fillets that blend the notch into the screen's top edge. Track body's animated edges.
     Path {
-        visible: !root.pill.floating && !root.pill.tab && !root.pill.glass;
+        property <bool> shown: !root.pill.floating && !root.pill.tab && !root.pill.glass;
+        opacity: self.shown ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: root.fade-med; easing: ease-out; }
         x: body.x - root.ear;
         y: 0px;
         width: root.ear;
@@ -386,7 +409,10 @@ export component PillView inherits Rectangle {
         fill: root.pill.ground;
     }
     Path {
-        visible: !root.pill.floating && !root.pill.tab && !root.pill.glass;
+        property <bool> shown: !root.pill.floating && !root.pill.tab && !root.pill.glass;
+        opacity: self.shown ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: root.fade-med; easing: ease-out; }
         x: body.x + body.width;
         y: 0px;
         width: root.ear;
@@ -399,18 +425,19 @@ export component PillView inherits Rectangle {
 
     body := Rectangle {
         x: (root.width - self.width) / 2;
-        y: root.pill.top;
-        width: root.pill.width;
-        height: root.pill.height;
+        y: root.target-top;
+        width: root.target-width;
+        height: root.target-height;
         background: root.pill.glass ? #00000000 : root.pill.ground;
         border-width: root.pill.glass ? 1px : 0px;
         border-color: root.pill.light-theme ? #ffffff99 : #ffffff38;
-        border-bottom-left-radius: root.pill.radius;
-        border-bottom-right-radius: root.pill.radius;
-        border-top-left-radius: root.pill.floating ? root.pill.radius : 0px;
-        border-top-right-radius: root.pill.floating ? root.pill.radius : 0px;
+        border-bottom-left-radius: root.target-radius;
+        border-bottom-right-radius: root.target-radius;
+        border-top-left-radius: root.pill.floating ? root.target-radius : 0px;
+        border-top-right-radius: root.pill.floating ? root.target-radius : 0px;
         clip: true;
-        // Same curve and length as IslandShape.tsx (ANIM_MS 260).
+        // Same curve and length as IslandShape.tsx (ANIM_MS 260); 0ms when animations are off.
+        animate y { duration: root.pill.anim; easing: cubic-bezier(0.32, 0.72, 0, 1); }
         animate width { duration: root.pill.anim; easing: cubic-bezier(0.32, 0.72, 0, 1); }
         animate height { duration: root.pill.anim; easing: cubic-bezier(0.32, 0.72, 0, 1); }
         animate border-bottom-left-radius { duration: root.pill.anim; easing: cubic-bezier(0.32, 0.72, 0, 1); }
@@ -432,6 +459,31 @@ export component PillView inherits Rectangle {
                 background: @linear-gradient(180deg, root.sheen 0%, #ffffff00 100%);
             }
         }
+        // Soft hover rim that lights up immediately on cursor enter and fades out on leave.
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            border-width: 1px;
+            border-color: root.pill.light.with-alpha(root.pill.light-theme ? 0.35 : 0.42);
+            border-bottom-left-radius: parent.border-bottom-left-radius;
+            border-bottom-right-radius: parent.border-bottom-right-radius;
+            border-top-left-radius: parent.border-top-left-radius;
+            border-top-right-radius: parent.border-top-right-radius;
+            opacity: (root.pill.hovered && !root.pill.dropping) ? 1 : 0;
+            animate opacity { duration: root.hover-dur; easing: ease-out; }
+        }
+        // Subtle lamp-light hover pulse while cursor rests on the compact notch / tab.
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: -48px;
+            width: 200px;
+            height: 110px;
+            opacity: root.hover-lift ? 1 : 0;
+            animate opacity { duration: root.hover-dur; easing: ease-out; }
+            background: @radial-gradient(circle, root.pill.light.with-alpha(0.22) 0%, root.pill.light.with-alpha(0) 70%);
+        }
         // The pool of light from Keby (V2). A circle, not the CSS ellipse, and it does not breathe.
         Rectangle {
             x: ((root.pill.playing || root.timer.pill-active) ? root.pill.head-width - 34px : 34px) - 70px;
@@ -439,18 +491,24 @@ export component PillView inherits Rectangle {
             width: 140px;
             height: 140px;
             opacity: (root.pill.expanded || root.pill.tab || root.pill.dropping || !root.pill.mascot || root.hud.active || root.toast.active || root.claude.pill-active || root.notify-pill.active) ? 0 : 1;
-            animate opacity { duration: 160ms; }
+            animate opacity { duration: root.fade-med; easing: ease-out; }
             background: @radial-gradient(circle, root.pill.light.with-alpha(0.29) 0%, root.pill.light.with-alpha(0) 70%);
         }
 
         // Idle: Keby, a dot, the date and the time.
         Rectangle {
+            property <bool> shown: !(root.pill.expanded || root.pill.tab || root.pill.dropping || root.pill.playing || root.hud.active || root.toast.active || root.timer.pill-active || root.claude.pill-active || root.notify-pill.active);
             x: 0px;
             y: 0px;
             width: parent.width;
             height: root.pill.head-height;
-            opacity: (root.pill.expanded || root.pill.tab || root.pill.dropping || root.pill.playing || root.hud.active || root.toast.active || root.timer.pill-active || root.claude.pill-active || root.notify-pill.active) ? 0 : 1;
-            animate opacity { duration: 140ms; delay: 80ms; }
+            opacity: self.shown ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity {
+                duration: self.shown ? root.fade-med : root.fade-fast;
+                delay: self.shown ? root.content-in-delay : 0ms;
+                easing: ease-out;
+            }
 
             HorizontalLayout {
                 padding-left: 16px;
@@ -506,17 +564,22 @@ export component PillView inherits Rectangle {
 
         // Playing: the song, in place of the idle row.
         NowPlayingRow {
+            property <bool> shown: root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.pill.dropping && !root.hud.active && !root.toast.active && !root.timer.pill-active && !root.claude.pill-active && !root.notify-pill.active;
             x: (parent.width - self.width) / 2;
             y: 0px;
             width: root.pill.head-width;
             height: root.pill.head-height;
-            opacity: (root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.pill.dropping && !root.hud.active && !root.toast.active && !root.timer.pill-active && !root.claude.pill-active && !root.notify-pill.active) ? 1 : 0;
+            opacity: self.shown ? 1 : 0;
             visible: self.opacity > 0;
-            animate opacity { duration: 140ms; delay: 80ms; }
+            animate opacity {
+                duration: self.shown ? root.fade-med : root.fade-fast;
+                delay: self.shown ? root.content-in-delay : 0ms;
+                easing: ease-out;
+            }
             music: root.music;
             ink: root.pill.ink;
             light: root.pill.light;
-            moving: root.pill.anim > 0ms && root.pill.playing && !root.pill.expanded && !root.pill.tab && !root.pill.dropping && !root.hud.active && !root.toast.active && !root.timer.pill-active && !root.claude.pill-active && !root.notify-pill.active;
+            moving: root.pill.anim > 0ms && self.shown;
             mascot: root.pill.mascot;
             mood: root.mood;
             look-x: root.look-x;
@@ -525,13 +588,18 @@ export component PillView inherits Rectangle {
 
         // Timer countdown in the compact pill (takes priority over Now Playing).
         TimerPillRow {
+            property <bool> shown: root.timer.pill-active && !root.pill.expanded && !root.pill.tab && !root.pill.dropping && !root.hud.active && !root.toast.active && !root.claude.pill-active && !root.notify-pill.active;
             x: (parent.width - self.width) / 2;
             y: 0px;
             width: root.pill.head-width;
             height: root.pill.head-height;
-            opacity: (root.timer.pill-active && !root.pill.expanded && !root.pill.tab && !root.pill.dropping && !root.hud.active && !root.toast.active && !root.claude.pill-active && !root.notify-pill.active) ? 1 : 0;
+            opacity: self.shown ? 1 : 0;
             visible: self.opacity > 0;
-            animate opacity { duration: 140ms; delay: 80ms; }
+            animate opacity {
+                duration: self.shown ? root.fade-med : root.fade-fast;
+                delay: self.shown ? root.content-in-delay : 0ms;
+                easing: ease-out;
+            }
             timer: root.timer;
             ink: root.pill.ink;
             light: root.pill.light;
@@ -549,7 +617,7 @@ export component PillView inherits Rectangle {
             height: root.pill.head-height;
             opacity: (root.toast.active && !root.pill.expanded && !root.pill.tab && !root.pill.dropping && !root.hud.active && !root.claude.pill-active) ? 1 : 0;
             visible: self.opacity > 0;
-            animate opacity { duration: 120ms; }
+            animate opacity { duration: root.fade-fast; easing: ease-out; }
             toast: root.toast;
             ink: root.pill.ink;
             light: root.pill.light;
@@ -563,7 +631,7 @@ export component PillView inherits Rectangle {
             height: root.pill.head-height;
             opacity: (root.notify-pill.active && !root.pill.expanded && !root.pill.tab && !root.pill.dropping && !root.hud.active && !root.toast.active && !root.claude.pill-active) ? 1 : 0;
             visible: self.opacity > 0;
-            animate opacity { duration: 120ms; }
+            animate opacity { duration: root.fade-fast; easing: ease-out; }
             notify: root.notify-pill;
             ink: root.pill.ink;
             light: root.pill.light;
@@ -578,7 +646,7 @@ export component PillView inherits Rectangle {
             height: root.pill.head-height;
             opacity: (root.claude.pill-active && !root.pill.expanded && !root.pill.tab && !root.pill.dropping && !root.hud.active) ? 1 : 0;
             visible: self.opacity > 0;
-            animate opacity { duration: 120ms; }
+            animate opacity { duration: root.fade-fast; easing: ease-out; }
             claude: root.claude;
             ink: root.pill.ink;
             light: root.pill.light;
@@ -592,7 +660,7 @@ export component PillView inherits Rectangle {
             height: root.pill.head-height;
             opacity: (root.hud.active && !root.pill.expanded && !root.pill.tab && !root.pill.dropping) ? 1 : 0;
             visible: self.opacity > 0;
-            animate opacity { duration: 120ms; }
+            animate opacity { duration: root.fade-fast; easing: ease-out; }
             hud: root.hud;
             ink: root.pill.ink;
             light: root.pill.light;
@@ -607,7 +675,7 @@ export component PillView inherits Rectangle {
             height: root.pill.height;
             opacity: root.pill.dropping ? 1 : 0;
             visible: self.opacity > 0;
-            animate opacity { duration: 120ms; }
+            animate opacity { duration: root.fade-fast; easing: ease-out; }
             d: root.drop-view;
             ink: root.pill.ink;
             light: root.pill.light;
@@ -618,12 +686,21 @@ export component PillView inherits Rectangle {
         // never squeezes it.
         Rectangle {
             x: (parent.width - self.width) / 2;
-            y: 0px;
+            y: root.pill.expanded ? 0px : -6px;
             width: root.pill.panel-width;
             height: root.pill.panel-height;
             opacity: root.pill.expanded ? 1 : 0;
             visible: self.opacity > 0;
-            animate opacity { duration: 160ms; }
+            animate opacity {
+                duration: root.pill.expanded ? root.content-in-dur : root.fade-fast;
+                delay: root.pill.expanded ? root.content-in-delay : 0ms;
+                easing: ease-out;
+            }
+            animate y {
+                duration: root.pill.expanded ? root.content-in-dur : root.fade-fast;
+                delay: root.pill.expanded ? root.content-in-delay : 0ms;
+                easing: cubic-bezier(0.32, 0.72, 0, 1);
+            }
 
             if root.tab == 0: MusicPanel {
                 x: 16px;
