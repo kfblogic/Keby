@@ -18,12 +18,12 @@ use windows::Win32::{
         HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::{
             BringWindowToTop, CallWindowProcW, DefWindowProcW, GetCursorPos, GetForegroundWindow,
-            GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, SetForegroundWindow,
-            SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync, GWLP_WNDPROC, GWL_EXSTYLE,
-            HWND_NOTOPMOST, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE,
-            SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_RESTORE, SW_SHOW,
-            SW_SHOWNA, WINDOWPOS, WM_WINDOWPOSCHANGING, WNDPROC, WS_EX_APPWINDOW, WS_EX_LAYERED,
-            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+            GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+            SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
+            GWLP_WNDPROC, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER,
+            SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNA, WINDOWPOS, WM_WINDOWPOSCHANGING, WNDPROC,
+            WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
         },
     },
 };
@@ -31,12 +31,16 @@ use windows::Win32::{
 static ANCHOR_X: AtomicI32 = AtomicI32::new(0);
 static ANCHOR_Y: AtomicI32 = AtomicI32::new(0);
 static ANCHOR_LOCKED: AtomicBool = AtomicBool::new(false);
+static EXPECTED_HIDDEN: AtomicBool = AtomicBool::new(false);
 static ORIG_WNDPROC: AtomicIsize = AtomicIsize::new(0);
 
 /// Rewrites external `SetWindowPos` moves (e.g. top menu bars like MyDockFinder pushing windows
 /// below their 30px bar) back to Keby's locked top-edge anchor before DWM moves a pixel.
-fn clamp_windowpos(locked: bool, target: (i32, i32), flags: u32, x: &mut i32, y: &mut i32) {
-    if locked && (flags & SWP_NOMOVE.0) == 0 {
+fn clamp_windowpos(locked: bool, expected_hidden: bool, target: (i32, i32), flags: &mut u32, x: &mut i32, y: &mut i32) {
+    if locked && !expected_hidden {
+        *flags &= !SWP_HIDEWINDOW.0;
+    }
+    if locked && (*flags & SWP_NOMOVE.0) == 0 {
         *x = target.0;
         *y = target.1;
     }
@@ -62,8 +66,9 @@ unsafe extern "system" fn anchor_wnd_proc(
     if msg == WM_WINDOWPOSCHANGING && lparam.0 != 0 {
         let wp = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
         let locked = ANCHOR_LOCKED.load(Ordering::Acquire);
+        let expected_hidden = EXPECTED_HIDDEN.load(Ordering::Acquire);
         let target = (ANCHOR_X.load(Ordering::Relaxed), ANCHOR_Y.load(Ordering::Relaxed));
-        clamp_windowpos(locked, target, wp.flags.0, &mut wp.x, &mut wp.y);
+        clamp_windowpos(locked, expected_hidden, target, &mut wp.flags.0, &mut wp.x, &mut wp.y);
         if should_force_topmost(locked, wp.flags.0) {
             wp.hwndInsertAfter = HWND_TOPMOST;
         }
@@ -223,9 +228,14 @@ pub fn move_to(hwnd: HWND, x: i32, y: i32) {
 /// Async: called from the watcher thread, which never waits on the UI thread. NA: coming back
 /// must not take focus.
 pub fn show(hwnd: HWND, visible: bool) {
+    EXPECTED_HIDDEN.store(!visible, Ordering::Release);
     unsafe {
         let _ = ShowWindowAsync(hwnd, if visible { SW_SHOWNA } else { SW_HIDE });
     }
+}
+
+pub fn is_visible(hwnd: HWND) -> bool {
+    unsafe { IsWindowVisible(hwnd).as_bool() }
 }
 
 /// Brings a normal app window (e.g. Settings) to the foreground even when opened from a
@@ -262,17 +272,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clamp_windowpos_locks_external_moves_to_anchor() {
-        let (mut x, mut y) = (253, 30);
-        clamp_windowpos(true, (253, 0), 0, &mut x, &mut y);
+    fn clamp_windowpos_locks_external_moves_and_blocks_external_hide() {
+        let (mut x, mut y, mut flags) = (253, 30, SWP_HIDEWINDOW.0);
+        clamp_windowpos(true, false, (253, 0), &mut flags, &mut x, &mut y);
         assert_eq!((x, y), (253, 0));
+        assert_eq!(flags & SWP_HIDEWINDOW.0, 0);
+
+        // Allows intentional hide (fullscreen / user hidden).
+        let (mut hx, mut hy, mut hflags) = (253, 0, SWP_HIDEWINDOW.0 | SWP_NOMOVE.0);
+        clamp_windowpos(true, true, (253, 0), &mut hflags, &mut hx, &mut hy);
+        assert_ne!(hflags & SWP_HIDEWINDOW.0, 0);
 
         // Respects SWP_NOMOVE and unlocked state.
-        let (mut x2, mut y2) = (253, 30);
-        clamp_windowpos(true, (253, 0), SWP_NOMOVE.0, &mut x2, &mut y2);
+        let (mut x2, mut y2, mut f2) = (253, 30, SWP_NOMOVE.0);
+        clamp_windowpos(true, false, (253, 0), &mut f2, &mut x2, &mut y2);
         assert_eq!((x2, y2), (253, 30));
 
-        clamp_windowpos(false, (253, 0), 0, &mut x2, &mut y2);
+        let mut f3 = 0;
+        clamp_windowpos(false, false, (253, 0), &mut f3, &mut x2, &mut y2);
         assert_eq!((x2, y2), (253, 30));
     }
 

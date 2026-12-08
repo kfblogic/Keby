@@ -301,13 +301,22 @@ pub fn install_async(release: Release, on_msg: fn(UpdaterMsg)) {
 
 /// Fetches `ENDPOINT` and returns `Some(Release)` if the remote version is newer than `current_version`.
 pub fn check_for_update(current_version: &str) -> Result<Option<Release>, String> {
-    let bytes = download_https(ENDPOINT, MANIFEST_TIMEOUT_MS, MAX_MANIFEST_BYTES, |_, _| {})?;
+    let bytes = match download_https(ENDPOINT, MANIFEST_TIMEOUT_MS, MAX_MANIFEST_BYTES, |_, _| {}) {
+        Ok(b) => b,
+        // Repo has no published GitHub Release yet: treat 404 as up to date instead of an error.
+        Err(e) if is_no_release_error(&e) => return Ok(None),
+        Err(e) => return Err(e),
+    };
     let release = parse_manifest(&bytes)?;
     if is_newer(&release.version, current_version)? {
         Ok(Some(release))
     } else {
         Ok(None)
     }
+}
+
+fn is_no_release_error(err: &str) -> bool {
+    err.trim() == "HTTP 404"
 }
 
 /// Parses a Tauri-compatible `latest.json` manifest and extracts the `windows-x86_64` release asset.
@@ -902,5 +911,12 @@ mod tests {
         for script in ["build-sparse.ps1", "make-cert.ps1", "nsis-hooks.nsh", "release.ps1"] {
             assert!(root.join(script).exists(), "missing packaging/{script}");
         }
+    }
+
+    #[test]
+    fn http_404_is_treated_as_no_published_release() {
+        assert!(is_no_release_error("HTTP 404"));
+        assert!(!is_no_release_error("HTTP 500"));
+        assert!(!is_no_release_error("timed out"));
     }
 }

@@ -212,6 +212,11 @@ fn run(raw: isize, pill: SharedPill, placement: SharedPlacement, mut monitor: Op
                         return;
                     }
                 }
+                if !hidden && !win::is_visible(hwnd) {
+                    log::info!("island window was hidden externally; restoring");
+                    win::show(hwnd, true);
+                    win::raise(hwnd);
+                }
                 if !hidden || switched {
                     if let Some(r) = win::rect_of(hwnd) {
                         match anchor.check((r.left, r.top), (x, y), tick) {
