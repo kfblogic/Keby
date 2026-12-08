@@ -118,20 +118,30 @@ component ShelfTile inherits Rectangle {
         spacing: 4px;
         alignment: start;
 
-        // Uniform square preview box so portrait photos never clip the filename.
+        // Bounded preview slot so portrait/landscape thumbnails keep their native aspect ratio without clipping the filename.
         Rectangle {
             x: (parent.width - self.width) / 2;
             width: 68px;
             height: 68px;
             border-radius: 9px;
-            clip: true;
-            background: root.ink.with-alpha(root.item.exists ? 0.09 : 0.05);
+            background: (root.item.exists && root.item.has-thumb) ? transparent : root.ink.with-alpha(root.item.exists ? 0.09 : 0.05);
 
-            if root.item.exists && root.item.has-thumb: Image {
-                width: parent.width;
-                height: parent.height;
-                source: root.item.thumb;
-                image-fit: cover;
+            if root.item.exists && root.item.has-thumb: Rectangle {
+                property <int> tw: root.item.thumb.width;
+                property <int> th: root.item.thumb.height;
+                width: (tw > 0 && th > 0 && th > tw) ? max(16px, 68px * tw / th) : 68px;
+                height: (tw > 0 && th > 0 && tw >= th) ? max(16px, 68px * th / tw) : 68px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 9px;
+                clip: true;
+
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.item.thumb;
+                    image-fit: contain;
+                }
             }
 
             if !root.item.exists || root.item.thumb-failed: Rectangle {

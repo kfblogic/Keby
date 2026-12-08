@@ -172,12 +172,20 @@ component ClipItemRow inherits Rectangle {
                 height: parent.height;
                 spacing: 8px;
                 Rectangle {
+                    property <int> tw: root.item.thumb.width;
+                    property <int> th: root.item.thumb.height;
+                    property <length> box-w: (root.item.has-thumb && tw > 0 && th > 0)
+                        ? clamp(36px * tw / th, 20px, 72px)
+                        : 48px;
+                    property <length> box-h: (root.item.has-thumb && tw > 0 && th > 0 && (tw * 36 > th * 72))
+                        ? max(14px, 72px * th / tw)
+                        : 36px;
                     y: (parent.height - self.height) / 2;
-                    width: 60px;
-                    height: 36px;
+                    width: box-w;
+                    height: box-h;
                     border-radius: 6px;
                     clip: true;
-                    background: root.ink.with-alpha(0.08);
+                    background: root.item.has-thumb ? transparent : root.ink.with-alpha(0.08);
                     if root.item.has-thumb: Image {
                         width: parent.width;
                         height: parent.height;

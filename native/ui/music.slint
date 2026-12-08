@@ -134,21 +134,32 @@ component Bars inherits Rectangle {
     }
 }
 
-// The album cover, or a music note when the player offers none.
+// The album cover (preserving native aspect ratio without cropping), or a music note when the player offers none.
 component Cover inherits Rectangle {
     in property <image> source;
     in property <bool> has-cover;
     in property <length> corner: 8px;
     in property <color> ink;
     border-radius: root.corner;
-    clip: true;
     background: root.has-cover ? transparent : root.ink.with-alpha(0.1);
 
-    if root.has-cover: Image {
-        width: parent.width;
-        height: parent.height;
-        source: root.source;
-        image-fit: cover;
+    if root.has-cover: Rectangle {
+        property <int> sw: root.source.width;
+        property <int> sh: root.source.height;
+        property <bool> wider: sw > 0 && sh > 0 && (sw * (root.height / 1px) >= sh * (root.width / 1px));
+        width: (sw > 0 && sh > 0 && !wider) ? max(1px, root.height * sw / sh) : root.width;
+        height: (sw > 0 && sh > 0 && wider) ? max(1px, root.width * sh / sw) : root.height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: root.corner;
+        clip: true;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.source;
+            image-fit: contain;
+        }
     }
     if !root.has-cover: Path {
         x: (parent.width - self.width) / 2;
