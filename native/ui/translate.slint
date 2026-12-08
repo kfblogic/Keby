@@ -1,26 +1,45 @@
-// The Translate tab inside the island (V2 look).
-// The live WebView2 child HWND is mounted strictly over the viewport rectangle below the toolbar
-// only while this tab is active in Expanded mode, and destroyed immediately when closed.
+// Pure native Translate tab inside the expanded island (V2 look, zero WebView2).
 import { Lamp } from "lamp.slint";
 
+export struct TranslateLangOption {
+    code: string,
+    label: string,
+    selected: bool,
+}
+
 export struct TranslateView {
-    // "google" or "deepl"
-    engine: string,
+    source-code: string,
+    source-label: string,
+    target-code: string,
+    target-label: string,
+    can-swap: bool,
+    // "none", "source", "target"
+    picker: string,
+    picker-options: [TranslateLangOption],
     // "idle", "loading", "ready", "error"
     status: string,
     status-label: string,
+    detected-label: string,
+    translated-text: string,
+    transliteration: string,
+    has-source: bool,
+    has-result: bool,
+    copied: bool,
     error-title: string,
     error-hint: string,
-    loading-hint: string,
     // Localized labels.
-    l-google: string,
-    l-deepl: string,
-    l-reload: string,
-    l-open-browser: string,
+    l-swap: string,
+    l-translate: string,
+    l-copy: string,
+    l-copied: string,
+    l-clear: string,
     l-retry: string,
+    l-placeholder: string,
+    l-empty-hint: string,
+    l-shortcut-hint: string,
 }
 
-component EnginePill inherits Rectangle {
+component LangTrigger inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     in property <color> ink;
@@ -31,21 +50,36 @@ component EnginePill inherits Rectangle {
     border-radius: 13px;
     background: root.active
         ? root.light.with-alpha(0.24)
-        : (area.has-hover ? root.ink.with-alpha(0.14) : root.ink.with-alpha(0.06));
+        : (area.has-hover ? root.ink.with-alpha(0.14) : root.ink.with-alpha(0.07));
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
 
     HorizontalLayout {
-        padding-left: 11px;
-        padding-right: 11px;
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 4px;
+
         Text {
             text: root.label;
             color: root.active ? root.light : root.ink;
-            opacity: root.active ? 1 : 0.78;
+            opacity: root.active ? 1 : 0.9;
             font-size: 12px;
             font-weight: root.active ? 600 : 500;
             vertical-alignment: center;
+        }
+        Path {
+            y: (parent.height - self.height) / 2;
+            width: 10px;
+            height: 10px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: root.active ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6";
+            stroke: root.active ? root.light : root.ink;
+            opacity: 0.72;
+            stroke-width: 2.4px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
         }
     }
     area := TouchArea {
@@ -57,15 +91,25 @@ component ToolbarIconButton inherits Rectangle {
     in property <string> icon;
     in property <string> label;
     in property <color> ink;
+    in property <color> fg;
+    in property <bool> enabled: true;
+    in property <bool> highlighted: false;
     callback clicked();
 
     width: 26px;
     height: 26px;
     border-radius: 13px;
-    background: area.has-hover ? root.ink.with-alpha(0.16) : root.ink.with-alpha(0.06);
+    background: root.highlighted
+        ? root.fg.with-alpha(0.2)
+        : (area.has-hover && root.enabled ? root.ink.with-alpha(0.16) : root.ink.with-alpha(0.06));
+    opacity: !root.enabled ? 0.36 : 1;
     accessible-role: button;
     accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
 
     Path {
         x: (parent.width - self.width) / 2;
@@ -75,13 +119,14 @@ component ToolbarIconButton inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: root.ink;
-        opacity: area.has-hover ? 1 : 0.78;
+        stroke: root.fg;
+        opacity: area.has-hover || root.highlighted ? 1 : 0.82;
         stroke-width: 2.1px;
         stroke-line-cap: round;
         stroke-line-join: round;
     }
     area := TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
     }
 }
@@ -89,32 +134,71 @@ component ToolbarIconButton inherits Rectangle {
 component ActionButton inherits Rectangle {
     in property <string> label;
     in property <bool> primary: false;
+    in property <bool> enabled: true;
     in property <color> ink;
     in property <color> light;
     callback clicked();
 
-    height: 28px;
-    border-radius: 14px;
+    height: 26px;
+    border-radius: 13px;
     background: root.primary
-        ? (area.has-hover ? root.light.with-alpha(0.34) : root.light.with-alpha(0.24))
-        : (area.has-hover ? root.ink.with-alpha(0.18) : root.ink.with-alpha(0.1));
+        ? (area.has-hover && root.enabled ? root.light.with-alpha(0.34) : root.light.with-alpha(0.22))
+        : (area.has-hover && root.enabled ? root.ink.with-alpha(0.18) : root.ink.with-alpha(0.09));
+    opacity: root.enabled ? 1 : 0.42;
     accessible-role: button;
     accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
 
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: 10px;
+        padding-right: 10px;
         Text {
             text: root.label;
             color: root.primary ? root.light : root.ink;
-            font-size: 12px;
-            font-weight: 500;
+            font-size: 11.5px;
+            font-weight: 600;
             vertical-alignment: center;
         }
     }
     area := TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
+    }
+}
+
+component LangChip inherits Rectangle {
+    in property <TranslateLangOption> opt;
+    in property <color> ink;
+    in property <color> light;
+    callback picked(string);
+
+    height: 24px;
+    border-radius: 12px;
+    background: root.opt.selected
+        ? root.light.with-alpha(0.24)
+        : (area.has-hover ? root.ink.with-alpha(0.16) : root.ink.with-alpha(0.07));
+    accessible-role: button;
+    accessible-label: root.opt.label;
+    accessible-action-default => { root.picked(root.opt.code); }
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        Text {
+            text: root.opt.label;
+            color: root.opt.selected ? root.light : root.ink;
+            opacity: root.opt.selected ? 1 : 0.85;
+            font-size: 11px;
+            font-weight: root.opt.selected ? 600 : 500;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        clicked => { root.picked(root.opt.code); }
     }
 }
 
@@ -123,43 +207,62 @@ export component TranslatePanel inherits Rectangle {
     in property <color> ink;
     in property <color> light;
     in property <bool> mascot: true;
-    callback pick-engine(string);
-    callback reload();
-    callback open-browser();
+    in-out property <string> source-text;
+    callback source-edited(string);
+    callback pick-source(string);
+    callback pick-target(string);
+    callback toggle-picker(string);
+    callback swap-languages();
+    callback translate-now();
+    callback copy-result();
+    callback clear-all();
+    callback focus-changed(bool);
 
     VerticalLayout {
         spacing: 8px;
 
-        // Top toolbar (30px tall, + 8px spacing = 38px; matches translate::TOOLBAR_HEIGHT + TOOLBAR_GAP).
+        // Top toolbar: Source <-> Target, status/detected badge, Translate / Copy / Clear.
         HorizontalLayout {
             height: 30px;
             spacing: 6px;
             alignment: stretch;
 
-            EnginePill {
+            LangTrigger {
                 y: (parent.height - self.height) / 2;
-                label: root.t.l-google;
-                active: root.t.engine == "google";
+                label: root.t.source-label;
+                active: root.t.picker == "source";
                 ink: root.ink;
                 light: root.light;
-                clicked => { root.pick-engine("google"); }
-            }
-            EnginePill {
-                y: (parent.height - self.height) / 2;
-                label: root.t.l-deepl;
-                active: root.t.engine == "deepl";
-                ink: root.ink;
-                light: root.light;
-                clicked => { root.pick-engine("deepl"); }
+                clicked => { root.toggle-picker("source"); }
             }
 
-            // Status badge.
+            ToolbarIconButton {
+                y: (parent.height - self.height) / 2;
+                icon: "M4 8h15m0 0l-3.5-3.5M19 8l-3.5 3.5M20 16H5m0 0l3.5-3.5M5 16l3.5 3.5";
+                label: root.t.l-swap;
+                ink: root.ink;
+                fg: root.ink;
+                enabled: root.t.can-swap;
+                clicked => { root.swap-languages(); }
+            }
+
+            LangTrigger {
+                y: (parent.height - self.height) / 2;
+                label: root.t.target-label;
+                active: root.t.picker == "target";
+                ink: root.ink;
+                light: root.light;
+                clicked => { root.toggle-picker("target"); }
+            }
+
+            // Status / detected language badge.
             Rectangle {
                 horizontal-stretch: 1;
+                min-width: 0px;
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: 5px;
                     alignment: start;
-                    padding-left: 6px;
+                    padding-left: 4px;
 
                     Rectangle {
                         width: 7px;
@@ -170,15 +273,22 @@ export component TranslatePanel inherits Rectangle {
                             border-radius: 3.5px;
                             background: root.t.status == "error"
                                 ? #ff6b6b
-                                : root.t.status == "ready"
+                                : (root.t.copied || root.t.status == "ready")
                                     ? #5ce08a
-                                    : root.light;
+                                    : root.t.status == "loading"
+                                        ? root.light
+                                        : root.ink.with-alpha(0.35);
                         }
                     }
                     Text {
-                        text: root.t.status-label;
-                        color: root.ink;
-                        opacity: 0.65;
+                        horizontal-stretch: 1;
+                        text: root.t.copied
+                            ? root.t.l-copied
+                            : (root.t.status == "ready" && root.t.detected-label != ""
+                                ? root.t.detected-label
+                                : root.t.status-label);
+                        color: root.t.copied ? #5ce08a : root.ink;
+                        opacity: root.t.copied ? 1 : 0.68;
                         font-size: 11px;
                         vertical-alignment: center;
                         overflow: elide;
@@ -186,101 +296,286 @@ export component TranslatePanel inherits Rectangle {
                 }
             }
 
-            // Reload button.
-            ToolbarIconButton {
+            ActionButton {
                 y: (parent.height - self.height) / 2;
-                icon: "M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6";
-                label: root.t.l-reload;
+                label: root.t.l-translate;
+                primary: true;
+                enabled: root.t.has-source && root.t.status != "loading";
                 ink: root.ink;
-                clicked => { root.reload(); }
+                light: root.light;
+                clicked => { root.translate-now(); }
             }
-            // Open in external browser button.
+
             ToolbarIconButton {
                 y: (parent.height - self.height) / 2;
-                icon: "M14 5h5v5M10 14L19 5M19 14v5H5V5h5";
-                label: root.t.l-open-browser;
+                icon: root.t.copied
+                    ? "M5 13l4 4L19 7"
+                    : "M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1";
+                label: root.t.copied ? root.t.l-copied : root.t.l-copy;
                 ink: root.ink;
-                clicked => { root.open-browser(); }
+                fg: root.t.copied ? #5ce08a : root.ink;
+                enabled: root.t.has-result;
+                highlighted: root.t.copied;
+                clicked => { root.copy-result(); }
+            }
+
+            ToolbarIconButton {
+                y: (parent.height - self.height) / 2;
+                icon: "M6 6l12 12M18 6L6 18";
+                label: root.t.l-clear;
+                ink: root.ink;
+                fg: root.ink;
+                enabled: root.t.has-source || root.t.has-result || root.t.status == "error";
+                clicked => { root.clear-all(); }
             }
         }
 
-        // Viewport backdrop: sits behind the native WebView2 child HWND, showing a loading hint
-        // until WebView2 mounts, or a clear error + recovery actions if WebView2 is unavailable.
-        Rectangle {
-            vertical-stretch: 1;
+        // Inline language picker drawer (2 compact rows, no OS popup window).
+        if root.t.picker != "none": Rectangle {
             border-radius: 10px;
-            background: root.ink.with-alpha(0.06);
-            clip: true;
+            background: root.ink.with-alpha(0.08);
+            border-width: 1px;
+            border-color: root.ink.with-alpha(0.1);
 
-            if root.t.status == "error": VerticalLayout {
-                padding: 20px;
-                spacing: 10px;
-                alignment: center;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
 
-                if root.mascot: HorizontalLayout {
-                    alignment: center;
-                    Lamp {
-                        size: 38px;
-                        mood: "oops";
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for opt[idx] in root.t.picker-options: LangChip {
+                        visible: idx < 5;
+                        width: idx < 5 ? self.preferred-width : 0px;
+                        opt: opt;
+                        ink: root.ink;
                         light: root.light;
-                        text-color: root.ink;
+                        picked(code) => {
+                            if (root.t.picker == "source") {
+                                root.pick-source(code);
+                            } else {
+                                root.pick-target(code);
+                            }
+                        }
                     }
-                }
-                Text {
-                    text: root.t.error-title;
-                    color: root.ink;
-                    font-size: 14px;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: root.t.error-hint;
-                    color: root.ink;
-                    opacity: 0.72;
-                    font-size: 12px;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
                 }
                 HorizontalLayout {
-                    spacing: 8px;
-                    alignment: center;
-                    ActionButton {
-                        label: root.t.l-retry;
-                        primary: true;
+                    spacing: 6px;
+                    alignment: start;
+                    for opt[idx] in root.t.picker-options: LangChip {
+                        visible: idx >= 5;
+                        width: idx >= 5 ? self.preferred-width : 0px;
+                        opt: opt;
                         ink: root.ink;
                         light: root.light;
-                        clicked => { root.reload(); }
+                        picked(code) => {
+                            if (root.t.picker == "source") {
+                                root.pick-source(code);
+                            } else {
+                                root.pick-target(code);
+                            }
+                        }
                     }
-                    ActionButton {
-                        label: root.t.l-open-browser;
-                        ink: root.ink;
-                        light: root.light;
-                        clicked => { root.open-browser(); }
+                }
+            }
+        }
+
+        // Two side-by-side rounded panes: multiline source input + scrollable translated output.
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 10px;
+
+            // Left pane: Editable multiline source input.
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                border-radius: 12px;
+                background: source-input.has-focus ? root.ink.with-alpha(0.11) : root.ink.with-alpha(0.07);
+                border-width: 1px;
+                border-color: source-input.has-focus ? root.light.with-alpha(0.45) : root.ink.with-alpha(0.08);
+                clip: true;
+
+                TouchArea {
+                    clicked => {
+                        source-input.focus();
+                        root.focus-changed(true);
+                    }
+                }
+
+                input-scroll := Flickable {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: max(0px, parent.height - 22px);
+                    content-width: self.width;
+                    content-height: max(self.height, source-input.preferred-height + 20px);
+
+                    source-input := TextInput {
+                        x: 10px;
+                        y: 10px;
+                        width: max(0px, parent.width - 20px);
+                        height: max(parent.height - 20px, self.preferred-height);
+                        text <=> root.source-text;
+                        color: root.ink;
+                        selection-background-color: root.light.with-alpha(0.32);
+                        selection-foreground-color: root.ink;
+                        font-size: 13px;
+                        single-line: false;
+                        wrap: word-wrap;
+                        edited => { root.source-edited(self.text); }
+                        changed has-focus => {
+                            root.focus-changed(self.has-focus);
+                        }
+                        key-pressed(e) => {
+                            if (e.text == Key.Return && e.modifiers.control) {
+                                root.translate-now();
+                                return accept;
+                            }
+                            if (e.text == Key.Escape && root.t.picker != "none") {
+                                root.toggle-picker("none");
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+
+                    if source-input.text == "": Text {
+                        x: 10px;
+                        y: 10px;
+                        width: max(0px, parent.width - 20px);
+                        text: root.t.l-placeholder;
+                        color: root.ink;
+                        opacity: 0.45;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // Bottom micro-bar: keyboard shortcut hint.
+                Rectangle {
+                    x: 0px;
+                    y: parent.height - 22px;
+                    width: parent.width;
+                    height: 22px;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        alignment: end;
+                        Text {
+                            text: root.t.l-shortcut-hint;
+                            color: root.ink;
+                            opacity: 0.36;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                        }
                     }
                 }
             }
 
-            if root.t.status != "error": VerticalLayout {
-                padding: 20px;
-                spacing: 10px;
-                alignment: center;
+            // Right pane: Read-only scrollable translated output / empty / loading / error state.
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                border-radius: 12px;
+                background: root.ink.with-alpha(0.05);
+                border-width: 1px;
+                border-color: root.t.status == "error" ? #ff6b6b55 : root.ink.with-alpha(0.07);
+                clip: true;
 
-                if root.mascot: HorizontalLayout {
+                if root.t.status == "error": VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
                     alignment: center;
-                    Lamp {
-                        size: 38px;
-                        mood: "hmm";
-                        light: root.light;
-                        text-color: root.ink;
+
+                    if root.mascot: HorizontalLayout {
+                        alignment: center;
+                        Lamp {
+                            size: 34px;
+                            mood: "oops";
+                            light: root.light;
+                            text-color: root.ink;
+                        }
+                    }
+                    Text {
+                        text: root.t.error-title;
+                        color: root.ink;
+                        font-size: 13px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.t.error-hint;
+                        color: root.ink;
+                        opacity: 0.68;
+                        font-size: 11.5px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        ActionButton {
+                            label: root.t.l-retry;
+                            primary: true;
+                            ink: root.ink;
+                            light: root.light;
+                            clicked => { root.translate-now(); }
+                        }
                     }
                 }
-                Text {
-                    text: root.t.loading-hint;
-                    color: root.ink;
-                    opacity: 0.68;
-                    font-size: 12px;
-                    horizontal-alignment: center;
+
+                if root.t.status != "error" && !root.t.has-result: VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    alignment: center;
+
+                    if root.mascot: HorizontalLayout {
+                        alignment: center;
+                        Lamp {
+                            size: 34px;
+                            mood: "hmm";
+                            light: root.light;
+                            text-color: root.ink;
+                        }
+                    }
+                    Text {
+                        text: root.t.status == "loading" ? root.t.status-label : root.t.l-empty-hint;
+                        color: root.ink;
+                        opacity: 0.56;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if root.t.status != "error" && root.t.has-result: Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: self.width;
+                    content-height: max(self.height, out-col.preferred-height);
+
+                    out-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 10px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        Text {
+                            text: root.t.translated-text;
+                            color: root.ink;
+                            opacity: root.t.status == "loading" ? 0.55 : 0.96;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                        if root.t.transliteration != "": Text {
+                            text: root.t.transliteration;
+                            color: root.ink;
+                            opacity: 0.58;
+                            font-size: 11.5px;
+                            font-italic: true;
+                            wrap: word-wrap;
+                        }
+                    }
                 }
             }
         }

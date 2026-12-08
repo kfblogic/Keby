@@ -1,50 +1,18 @@
-//! Ephemeral WebView2 translator tab (`Terjemah`) hosted on a raw Win32 child HWND.
+//! Pure native translator tab (`Terjemah`) backed by WinHTTP (`crate::http`) and Slint UI.
 //!
-//! Zero idle RAM overhead: WebView2 is NEVER initialized at startup. The child HWND,
-//! WebView2 environment and controller are created only when `TAB_TRANSLATE` is active
-//! in `IslandMode::Expanded`, and destroyed immediately when the user switches tabs,
-//! collapses the island, or closes the app.
+//! Zero WebView2 / zero browser runtime: translates text via HTTPS GET on a background thread
+//! and delivers results to the Slint event loop guarded by a monotonic generation counter.
 
-use std::{
-    ffi::c_void,
-    iter::once,
-    path::PathBuf,
-    sync::Once,
-};
-
-use webview2_com::{
-    CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
-    FocusChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
-    NewWindowRequestedEventHandler,
-    Microsoft::Web::WebView2::Win32::{
-        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2Controller,
-    },
-};
-use windows::{
-    core::{w, HSTRING, PCWSTR, PWSTR},
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::HBRUSH,
-        UI::{
-            HiDpi::GetDpiForWindow,
-            WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, IsWindow,
-                RegisterClassExW, SetWindowLongPtrW, SetWindowPos, CS_HREDRAW, CS_VREDRAW,
-                GWL_EXSTYLE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-                SWP_SHOWWINDOW, WINDOW_EX_STYLE, WM_ERASEBKGND, WNDCLASSEXW, WS_CHILD,
-                WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_NOACTIVATE,
-            },
-        },
-    },
-};
+use serde_json::Value;
+use slint::{ModelRc, VecModel};
 
 use crate::{
+    clipboard,
+    http::{encode_query, get_https, HttpError},
     island::Island,
-    layout::Size,
-    paths,
     settings::Language,
     strings::{t, tv},
-    RailTab, TranslateView,
+    RailTab, TranslateLangOption, TranslateView,
 };
 
 /// Rail tab ID for Terjemah (Music=0, Clipboard=1, Shelf=2, Calendar=3, Weather=4, Notify=5, Timer=6, Convert=7, Claude=8).
@@ -54,25 +22,17 @@ pub const TAB_TRANSLATE: i32 = 9;
 pub const RAIL_ICON: &str =
     "M4 6h9M8.5 4v2M5.5 6c0 4 2.5 7 6 8.5M11.5 6c-.8 3-3 6-6.5 8.5M13.5 20l3.5-9 3.5 9M14.7 17h4.6";
 
-/// Roomy expanded panel size for the web translator (matches Calendar; fits `window_size()` up to 1.5x).
-pub const PANEL_SIZE: Size = Size { width: 620.0, height: 416.0 };
+/// Short debounce delay before firing auto-translate after typing pauses.
+pub const DEBOUNCE_MS: u64 = 450;
+/// Duration of the green "Copied" flash after copying a translation.
+pub const COPY_FLASH_MS: u64 = 1200;
 
-/// Layout constants matching `pill.slint` and `translate.slint` (logical px).
-pub const PANEL_PAD_X: f64 = 16.0;
-pub const PANEL_TOP: f64 = 46.0;
-pub const PANEL_PAD_BOTTOM: f64 = 16.0;
-pub const TOOLBAR_HEIGHT: f64 = 30.0;
-pub const TOOLBAR_GAP: f64 = 8.0;
-pub const VIEWPORT_TOP_OFFSET: f64 = PANEL_TOP + TOOLBAR_HEIGHT + TOOLBAR_GAP;
-
-/// `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)` — returned by WebView2 loader when Runtime is missing.
-const HRESULT_FILE_NOT_FOUND: i32 = 0x8007_0002_u32 as i32;
-
-static REGISTER_CLASS: Once = Once::new();
-
-pub fn panel_size(k: f64) -> Size {
-    Size { width: (PANEL_SIZE.width * k).round(), height: (PANEL_SIZE.height * k).round() }
-}
+const TRANSLATE_HOST: &str = "translate.googleapis.com";
+const TRANSLATE_PATH: &str = "/translate_a/single";
+const TRANSLATE_TIMEOUT_MS: i32 = 8_000;
+const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) KebyIsland/0.1";
+/// Conservative encoded-query limit so WinHTTP GET URLs never hit OS/server URL length caps.
+const MAX_QUERY_BYTES: usize = 6_000;
 
 pub fn rail_tab(lang: Language) -> RailTab {
     RailTab {
@@ -82,95 +42,108 @@ pub fn rail_tab(lang: Language) -> RailTab {
     }
 }
 
-/// WebView2 profile folder kept locally under Keby's data directory.
-pub fn user_data_dir() -> PathBuf {
-    paths::data_dir().join("webview2-translate")
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LangCode {
+    Auto,
+    En,
+    Id,
+    Ja,
+    Ko,
+    ZhCn,
+    Ar,
+    Es,
+    Fr,
+    De,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Engine {
-    #[default]
-    Google,
-    DeepL,
-}
+pub const SOURCE_LANGS: [LangCode; 10] = [
+    LangCode::Auto,
+    LangCode::En,
+    LangCode::Id,
+    LangCode::Ja,
+    LangCode::Ko,
+    LangCode::ZhCn,
+    LangCode::Ar,
+    LangCode::Es,
+    LangCode::Fr,
+    LangCode::De,
+];
 
-impl Engine {
-    pub fn id(self) -> &'static str {
+pub const TARGET_LANGS: [LangCode; 9] = [
+    LangCode::En,
+    LangCode::Id,
+    LangCode::Ja,
+    LangCode::Ko,
+    LangCode::ZhCn,
+    LangCode::Ar,
+    LangCode::Es,
+    LangCode::Fr,
+    LangCode::De,
+];
+
+impl LangCode {
+    pub fn code(self) -> &'static str {
         match self {
-            Engine::Google => "google",
-            Engine::DeepL => "deepl",
+            LangCode::Auto => "auto",
+            LangCode::En => "en",
+            LangCode::Id => "id",
+            LangCode::Ja => "ja",
+            LangCode::Ko => "ko",
+            LangCode::ZhCn => "zh-CN",
+            LangCode::Ar => "ar",
+            LangCode::Es => "es",
+            LangCode::Fr => "fr",
+            LangCode::De => "de",
         }
     }
 
-    pub fn display_name(self) -> &'static str {
-        match self {
-            Engine::Google => "Google Translate",
-            Engine::DeepL => "DeepL",
-        }
+    pub fn label(self, ui: Language) -> &'static str {
+        let key = match self {
+            LangCode::Auto => "translate.lang.auto",
+            LangCode::En => "translate.lang.en",
+            LangCode::Id => "translate.lang.id",
+            LangCode::Ja => "translate.lang.ja",
+            LangCode::Ko => "translate.lang.ko",
+            LangCode::ZhCn => "translate.lang.zh-CN",
+            LangCode::Ar => "translate.lang.ar",
+            LangCode::Es => "translate.lang.es",
+            LangCode::Fr => "translate.lang.fr",
+            LangCode::De => "translate.lang.de",
+        };
+        t(ui, key)
     }
 
-    pub fn url(self) -> &'static str {
-        match self {
-            Engine::Google => "https://translate.google.com/",
-            Engine::DeepL => "https://www.deepl.com/translator",
-        }
-    }
-
-    pub fn parse(id: &str) -> Option<Self> {
-        match id.trim().to_ascii_lowercase().as_str() {
-            "google" => Some(Engine::Google),
-            "deepl" => Some(Engine::DeepL),
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(LangCode::Auto),
+            "en" => Some(LangCode::En),
+            "id" => Some(LangCode::Id),
+            "ja" => Some(LangCode::Ja),
+            "ko" => Some(LangCode::Ko),
+            "zh-cn" | "zh" | "zh-hans" => Some(LangCode::ZhCn),
+            "ar" => Some(LangCode::Ar),
+            "es" => Some(LangCode::Es),
+            "fr" => Some(LangCode::Fr),
+            "de" => Some(LangCode::De),
             _ => None,
         }
     }
-}
 
-/// Validates that `url` is a clean `http://` or `https://` URL before navigating or opening externally.
-pub fn validate_url(url: &str) -> Result<&str, &'static str> {
-    let trimmed = url.trim();
-    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
-        return Err("invalid url");
+    pub fn is_target_valid(self) -> bool {
+        self != LangCode::Auto
     }
-    if let Some(rest) = trimmed.strip_prefix("https://").or_else(|| trimmed.strip_prefix("http://")) {
-        if !rest.is_empty() && !rest.starts_with('/') {
-            return Ok(trimmed);
-        }
+}
+
+/// Formats a detected ISO language code into a localized display name (or uppercase code if unlisted).
+pub fn format_detected(code: &str, ui: Language) -> String {
+    let trimmed = code.trim();
+    if trimmed.is_empty() {
+        return String::new();
     }
-    Err("unsupported url scheme")
-}
-
-/// Opens a validated `http(s)` URL in the user's default browser via `explorer.exe`.
-pub fn open_external(url: &str) -> Result<(), String> {
-    let valid = validate_url(url).map_err(str::to_string)?;
-    std::process::Command::new("explorer.exe")
-        .arg(valid)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Physical client-area rectangle for the child HWND inside the island window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ChildRect {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-}
-
-/// Computes the physical client rectangle of the Translate viewport inside `IslandWindow`.
-pub fn viewport_rect(win_width: f64, panel: Size, top_gap: f64, dpi_scale: f64) -> ChildRect {
-    let scale = if dpi_scale.is_finite() && dpi_scale > 0.0 { dpi_scale } else { 1.0 };
-    let body_x = (win_width - panel.width) / 2.0;
-    let log_x = body_x + PANEL_PAD_X;
-    let log_y = top_gap + VIEWPORT_TOP_OFFSET;
-    let log_w = (panel.width - 2.0 * PANEL_PAD_X).max(1.0);
-    let log_h = (panel.height - VIEWPORT_TOP_OFFSET - PANEL_PAD_BOTTOM).max(1.0);
-    ChildRect {
-        x: (log_x * scale).round() as i32,
-        y: (log_y * scale).round() as i32,
-        width: (log_w * scale).round().max(1.0) as i32,
-        height: (log_h * scale).round().max(1.0) as i32,
+    if let Some(known) = LangCode::parse(trimmed).filter(|c| *c != LangCode::Auto) {
+        known.label(ui).to_string()
+    } else {
+        trimmed.to_ascii_uppercase()
     }
 }
 
@@ -194,268 +167,332 @@ impl Status {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Picker {
+    #[default]
+    None,
+    Source,
+    Target,
+}
+
+impl Picker {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Picker::None => "none",
+            Picker::Source => "source",
+            Picker::Target => "target",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "source" => Picker::Source,
+            "target" => Picker::Target,
+            _ => Picker::None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
-    RuntimeMissing,
-    InitFailed,
-    NavigationFailed,
+    Offline,
+    Timeout,
+    RateLimited,
+    Service,
+    Parse,
+    TooLong,
+    Clipboard,
 }
 
-pub fn classify_init_hresult(code: i32) -> ErrorKind {
-    if code == HRESULT_FILE_NOT_FOUND {
-        ErrorKind::RuntimeMissing
-    } else {
-        ErrorKind::InitFailed
-    }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Translation {
+    pub text: String,
+    pub detected_lang: Option<String>,
+    pub transliteration: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncAction {
-    None,
-    Mount { generation: u64, rect: ChildRect },
-    Resize { rect: ChildRect },
-    Destroy,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranslateRequest {
+    pub generation: u64,
+    pub path_and_query: String,
 }
 
-/// Live Win32 child HWND + WebView2 controller. Exists ONLY while `TAB_TRANSLATE` is open & expanded.
-pub struct WebViewHost {
-    child_hwnd: HWND,
-    controller: Option<ICoreWebView2Controller>,
-    webview: Option<ICoreWebView2>,
-    visible: bool,
+/// Builds the percent-encoded request path & query for Google Translate's public JSON endpoint.
+pub fn build_path_and_query(source: LangCode, target: LangCode, text: &str) -> String {
+    let query = encode_query(&[
+        ("client", "gtx"),
+        ("sl", source.code()),
+        ("tl", target.code()),
+        ("dt", "t"),
+        ("dt", "rm"),
+        ("q", text),
+    ]);
+    format!("{TRANSLATE_PATH}?{query}")
 }
 
-impl WebViewHost {
-    fn create_child(parent: HWND, rect: ChildRect) -> Result<Self, String> {
-        register_host_class();
-        let hwnd = unsafe {
-            CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                w!("KebyTranslateHost"),
-                w!(""),
-                WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-                rect.x,
-                rect.y,
-                rect.width,
-                rect.height,
-                Some(parent),
-                None,
-                None,
-                None,
-            )
-        }
-        .map_err(|e| e.to_string())?;
-        Ok(Self { child_hwnd: hwnd, controller: None, webview: None, visible: false })
-    }
+/// Parses the JSON array returned by `translate.googleapis.com/translate_a/single`.
+///
+/// Layout: `root[0]` is an array of sentence segments `[translated, original, ...]` plus an
+/// optional romanization/transliteration entry `[null, null, target_rm, source_rm]`;
+/// `root[2]` is the detected source language code.
+pub fn parse_response(body: &[u8]) -> Result<Translation, ErrorKind> {
+    let root: Value = serde_json::from_slice(body).map_err(|_| ErrorKind::Parse)?;
+    let arr = root.as_array().ok_or(ErrorKind::Parse)?;
+    let segments = arr.first().and_then(Value::as_array).ok_or(ErrorKind::Parse)?;
 
-    pub fn child_hwnd(&self) -> HWND {
-        self.child_hwnd
-    }
+    let mut translated = String::new();
+    let mut target_rm = String::new();
+    let mut source_rm = String::new();
 
-    pub fn resize(&self, rect: ChildRect) {
-        unsafe {
-            if !self.child_hwnd.is_invalid() && IsWindow(Some(self.child_hwnd)).as_bool() {
-                let mut flags = SWP_NOZORDER | SWP_NOACTIVATE;
-                flags |= if self.visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
-                let _ = SetWindowPos(self.child_hwnd, None, rect.x, rect.y, rect.width, rect.height, flags);
-            }
-            if let Some(ctrl) = &self.controller {
-                let _ = ctrl.SetBounds(RECT { left: 0, top: 0, right: rect.width, bottom: rect.height });
-            }
-        }
-    }
-
-    pub fn navigate(&self, url: &str) -> bool {
-        let Ok(valid) = validate_url(url) else { return false };
-        let Some(wv) = &self.webview else { return false };
-        unsafe { wv.Navigate(&HSTRING::from(valid)).is_ok() }
-    }
-
-    pub fn reload(&self) -> bool {
-        let Some(wv) = &self.webview else { return false };
-        unsafe { wv.Reload().is_ok() }
-    }
-
-    pub fn has_controller(&self) -> bool {
-        self.controller.is_some()
-    }
-
-    pub fn destroy(&mut self) {
-        if let Some(ctrl) = self.controller.take() {
-            unsafe {
-                let _ = ctrl.SetIsVisible(false);
-                let _ = ctrl.Close();
-            }
-        }
-        self.webview = None;
-        self.visible = false;
-        if !self.child_hwnd.is_invalid() {
-            unsafe {
-                if IsWindow(Some(self.child_hwnd)).as_bool() {
-                    let _ = SetWindowPos(
-                        self.child_hwnd,
-                        None,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW,
-                    );
-                    let _ = DestroyWindow(self.child_hwnd);
+    for seg in segments {
+        let Some(items) = seg.as_array() else { continue };
+        if let Some(piece) = items.first().and_then(Value::as_str) {
+            translated.push_str(piece);
+        } else {
+            if let Some(rm) = items.get(2).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                if !target_rm.is_empty() {
+                    target_rm.push(' ');
                 }
+                target_rm.push_str(rm);
             }
-            self.child_hwnd = HWND(std::ptr::null_mut());
+            if let Some(rm) = items.get(3).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                if !source_rm.is_empty() {
+                    source_rm.push(' ');
+                }
+                source_rm.push_str(rm);
+            }
         }
     }
-}
 
-impl Drop for WebViewHost {
-    fn drop(&mut self) {
-        self.destroy();
+    if translated.is_empty() {
+        return Err(ErrorKind::Parse);
     }
+
+    let detected_lang = arr
+        .get(2)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let transliteration = if !target_rm.is_empty() && target_rm != translated {
+        Some(target_rm)
+    } else if !source_rm.is_empty() && source_rm != translated {
+        Some(source_rm)
+    } else {
+        None
+    };
+
+    Ok(Translation { text: translated, detected_lang, transliteration })
 }
 
-/// Ephemeral state for the Translate tab. Starts completely idle with zero WebView2 allocations.
-#[derive(Default)]
+/// Performs the synchronous HTTPS translation request via WinHTTP. Call on a background thread.
+pub fn fetch_translation(path_and_query: &str) -> Result<Translation, ErrorKind> {
+    let resp = get_https(TRANSLATE_HOST, path_and_query, USER_AGENT, TRANSLATE_TIMEOUT_MS).map_err(|e| match e {
+        HttpError::Timeout => ErrorKind::Timeout,
+        HttpError::Network(_) => ErrorKind::Offline,
+    })?;
+    if resp.status == 429 {
+        return Err(ErrorKind::RateLimited);
+    }
+    if !(200..300).contains(&resp.status) {
+        return Err(ErrorKind::Service);
+    }
+    parse_response(&resp.body)
+}
+
+/// Spawns a background WinHTTP request and posts the result back to the Slint event loop.
+pub fn translate_async(req: TranslateRequest) {
+    std::thread::spawn(move || {
+        let res = fetch_translation(&req.path_and_query);
+        let gen = req.generation;
+        let _ = slint::invoke_from_event_loop(move || {
+            Island::with(|i| i.translate_loaded(gen, res));
+        });
+    });
+}
+
+/// Copies translated text onto the Windows clipboard (`CF_UNICODETEXT`).
+pub fn copy_to_clipboard(text: &str, lang: Language) -> Result<(), ErrorKind> {
+    if text.is_empty() {
+        return Err(ErrorKind::Clipboard);
+    }
+    clipboard::write_clipboard_text(text, lang).map_err(|_| ErrorKind::Clipboard)
+}
+
 pub struct TranslateState {
-    pub engine: Engine,
+    pub source_lang: LangCode,
+    pub target_lang: LangCode,
+    pub source_text: String,
+    pub translated_text: String,
+    pub transliteration: String,
+    pub detected_lang: Option<String>,
     pub status: Status,
     pub error: Option<ErrorKind>,
-    pub error_detail: String,
-    pub generation: u64,
-    pub mounted: bool,
+    pub picker: Picker,
+    pub copied: bool,
     pub focused: bool,
-    pub last_rect: Option<ChildRect>,
-    host: Option<WebViewHost>,
+    pub generation: u64,
+}
+
+impl Default for TranslateState {
+    fn default() -> Self {
+        Self {
+            source_lang: LangCode::Auto,
+            target_lang: LangCode::Id,
+            source_text: String::new(),
+            translated_text: String::new(),
+            transliteration: String::new(),
+            detected_lang: None,
+            status: Status::Idle,
+            error: None,
+            picker: Picker::None,
+            copied: false,
+            focused: false,
+            generation: 0,
+        }
+    }
 }
 
 impl TranslateState {
-    /// Plans the next lifecycle action based on whether the Translate tab is currently open & expanded.
-    pub fn plan_sync(&mut self, active: bool, rect: ChildRect) -> SyncAction {
-        if !active {
-            if self.mounted || self.status != Status::Idle || self.focused || self.host.is_some() {
-                self.generation = self.generation.wrapping_add(1);
-                self.mounted = false;
-                self.focused = false;
-                self.status = Status::Idle;
-                self.error = None;
-                self.error_detail.clear();
-                self.last_rect = None;
-                return SyncAction::Destroy;
-            }
-            return SyncAction::None;
-        }
-        if !self.mounted {
-            self.generation = self.generation.wrapping_add(1);
-            self.mounted = true;
-            self.focused = false;
-            self.status = Status::Loading;
-            self.error = None;
-            self.error_detail.clear();
-            self.last_rect = Some(rect);
-            return SyncAction::Mount { generation: self.generation, rect };
-        }
-        if self.last_rect != Some(rect) {
-            self.last_rect = Some(rect);
-            return SyncAction::Resize { rect };
-        }
-        SyncAction::None
-    }
-
-    /// Forces a fresh mount on retry (for example after an initialization error).
-    pub fn force_remount(&mut self, rect: ChildRect) -> u64 {
-        self.generation = self.generation.wrapping_add(1);
-        self.mounted = true;
-        self.focused = false;
-        self.status = Status::Loading;
-        self.error = None;
-        self.error_detail.clear();
-        self.last_rect = Some(rect);
-        self.generation
-    }
-
-    pub fn set_engine(&mut self, engine: Engine) -> bool {
-        if self.engine == engine {
-            return false;
-        }
-        self.engine = engine;
-        if self.mounted && self.status != Status::Error {
-            self.status = Status::Loading;
-        }
-        true
-    }
-
-    pub fn current_url(&self) -> &'static str {
-        self.engine.url()
-    }
-
-    pub fn is_current(&self, generation: u64) -> bool {
-        self.mounted && self.generation == generation
-    }
-
-    /// Guard for async controller creation completion. Returns `false` if stale (caller must close controller).
-    pub fn on_controller_ready(&mut self, generation: u64) -> bool {
-        self.is_current(generation)
-    }
-
-    pub fn on_navigation_starting(&mut self, generation: u64) -> bool {
-        if !self.is_current(generation) {
-            return false;
-        }
-        self.status = Status::Loading;
-        self.error = None;
-        self.error_detail.clear();
-        true
-    }
-
-    pub fn on_navigation_completed(&mut self, generation: u64, success: bool, err_code: Option<i32>) -> bool {
-        if !self.is_current(generation) {
-            return false;
-        }
-        if success {
-            self.status = Status::Ready;
-            self.error = None;
-            self.error_detail.clear();
-        } else {
-            self.status = Status::Error;
-            self.error = Some(ErrorKind::NavigationFailed);
-            self.error_detail = err_code.map(|c| format!("code {c}")).unwrap_or_else(|| "network".into());
-        }
-        true
-    }
-
-    pub fn on_init_failed(&mut self, generation: u64, kind: ErrorKind, detail: String) -> bool {
-        if !self.is_current(generation) {
-            return false;
-        }
-        self.status = Status::Error;
-        self.error = Some(kind);
-        self.error_detail = detail;
-        true
-    }
-
-    pub fn on_focus_changed(&mut self, generation: u64, focused: bool) -> bool {
-        if !self.is_current(generation) {
-            return false;
-        }
-        self.focused = focused;
-        true
+    pub fn can_swap(&self) -> bool {
+        self.source_lang != LangCode::Auto
     }
 
     pub fn is_focused(&self) -> bool {
-        self.mounted && self.focused
+        self.focused
     }
 
-    pub fn set_host(&mut self, host: WebViewHost) {
-        self.host = Some(host);
+    pub fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
     }
 
-    pub fn host(&self) -> Option<&WebViewHost> {
-        self.host.as_ref()
+    pub fn toggle_picker(&mut self, next: Picker) {
+        self.picker = if self.picker == next { Picker::None } else { next };
     }
 
-    pub fn take_host(&mut self) -> Option<WebViewHost> {
-        self.host.take()
+    pub fn close_picker(&mut self) {
+        self.picker = Picker::None;
+    }
+
+    pub fn set_source_lang(&mut self, lang: LangCode) -> bool {
+        self.picker = Picker::None;
+        if self.source_lang == lang {
+            return false;
+        }
+        // If user picks the same language as target, flip target to keep the pair useful.
+        if lang == self.target_lang && self.source_lang != LangCode::Auto {
+            self.target_lang = self.source_lang;
+        }
+        self.source_lang = lang;
+        self.detected_lang = None;
+        true
+    }
+
+    pub fn set_target_lang(&mut self, lang: LangCode) -> bool {
+        self.picker = Picker::None;
+        if !lang.is_target_valid() || self.target_lang == lang {
+            return false;
+        }
+        if lang == self.source_lang {
+            self.source_lang = self.target_lang;
+        }
+        self.target_lang = lang;
+        true
+    }
+
+    /// Swaps source and target languages (no-op when source is `Auto`).
+    /// If a translation is already present, moves it into `source_text` for instant back-translation.
+    pub fn swap_languages(&mut self) -> bool {
+        self.picker = Picker::None;
+        if !self.can_swap() {
+            return false;
+        }
+        std::mem::swap(&mut self.source_lang, &mut self.target_lang);
+        self.detected_lang = None;
+        self.copied = false;
+        if !self.translated_text.trim().is_empty() {
+            self.source_text = std::mem::take(&mut self.translated_text);
+            self.transliteration.clear();
+        }
+        true
+    }
+
+    /// Updates `source_text`. Returns `true` if there is non-empty text ready to translate.
+    pub fn set_source_text(&mut self, text: String) -> bool {
+        self.source_text = text;
+        self.copied = false;
+        if self.source_text.trim().is_empty() {
+            self.generation = self.generation.wrapping_add(1);
+            self.translated_text.clear();
+            self.transliteration.clear();
+            self.detected_lang = None;
+            self.status = Status::Idle;
+            self.error = None;
+            return false;
+        }
+        true
+    }
+
+    /// Resets text, result, and error while keeping the chosen language pair.
+    pub fn clear(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.source_text.clear();
+        self.translated_text.clear();
+        self.transliteration.clear();
+        self.detected_lang = None;
+        self.status = Status::Idle;
+        self.error = None;
+        self.copied = false;
+        self.picker = Picker::None;
+    }
+
+    /// Prepares an async translation request, bumping the generation counter to invalidate
+    /// any earlier in-flight replies. Returns `None` when input is empty or too long.
+    pub fn begin_translate(&mut self) -> Option<TranslateRequest> {
+        let trimmed = self.source_text.trim();
+        if trimmed.is_empty() {
+            self.generation = self.generation.wrapping_add(1);
+            self.translated_text.clear();
+            self.transliteration.clear();
+            self.detected_lang = None;
+            self.status = Status::Idle;
+            self.error = None;
+            return None;
+        }
+        let path_and_query = build_path_and_query(self.source_lang, self.target_lang, trimmed);
+        if path_and_query.len() > MAX_QUERY_BYTES {
+            self.generation = self.generation.wrapping_add(1);
+            self.status = Status::Error;
+            self.error = Some(ErrorKind::TooLong);
+            return None;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        self.status = Status::Loading;
+        self.error = None;
+        self.copied = false;
+        Some(TranslateRequest { generation: self.generation, path_and_query })
+    }
+
+    /// Applies an async result only if its generation matches the latest request.
+    pub fn apply_result(&mut self, generation: u64, res: Result<Translation, ErrorKind>) -> bool {
+        if self.generation != generation {
+            return false;
+        }
+        match res {
+            Ok(tr) => {
+                self.translated_text = tr.text;
+                self.transliteration = tr.transliteration.unwrap_or_default();
+                self.detected_lang = tr.detected_lang;
+                self.status = Status::Ready;
+                self.error = None;
+            }
+            Err(kind) => {
+                self.status = Status::Error;
+                self.error = Some(kind);
+            }
+        }
+        true
     }
 }
 
@@ -467,425 +504,247 @@ pub fn view(lang: Language, state: &TranslateState) -> TranslateView {
         Status::Ready => "translate.status.ready",
         Status::Error => "translate.status.error",
     };
-    let (error_title, error_hint) = match state.error {
-        Some(ErrorKind::RuntimeMissing) => (
-            t(lang, "translate.errRuntimeTitle").to_string(),
-            t(lang, "translate.errRuntimeHint").to_string(),
-        ),
-        Some(ErrorKind::InitFailed) => (
-            t(lang, "translate.errInitTitle").to_string(),
-            tv(
-                lang,
-                "translate.errInitHint",
-                &[("reason", if state.error_detail.is_empty() { "unknown" } else { &state.error_detail })],
-            ),
-        ),
-        Some(ErrorKind::NavigationFailed) => (
-            t(lang, "translate.errNavTitle").to_string(),
-            tv(
-                lang,
-                "translate.errNavHint",
-                &[("reason", if state.error_detail.is_empty() { "network" } else { &state.error_detail })],
-            ),
-        ),
-        None => (String::new(), String::new()),
+
+    let detected_label = if state.source_lang == LangCode::Auto {
+        state
+            .detected_lang
+            .as_deref()
+            .map(|c| format_detected(c, lang))
+            .filter(|s| !s.is_empty())
+            .map(|name| tv(lang, "translate.detected", &[("lang", &name)]))
+            .unwrap_or_default()
+    } else {
+        String::new()
     };
+
+    let (error_title, error_hint) = match state.error {
+        Some(ErrorKind::Offline) => (t(lang, "translate.errOfflineTitle"), t(lang, "translate.errOfflineHint")),
+        Some(ErrorKind::Timeout) => (t(lang, "translate.errTimeoutTitle"), t(lang, "translate.errTimeoutHint")),
+        Some(ErrorKind::RateLimited) => (t(lang, "translate.errRateTitle"), t(lang, "translate.errRateHint")),
+        Some(ErrorKind::Service) => (t(lang, "translate.errServiceTitle"), t(lang, "translate.errServiceHint")),
+        Some(ErrorKind::Parse) => (t(lang, "translate.errParseTitle"), t(lang, "translate.errParseHint")),
+        Some(ErrorKind::TooLong) => (t(lang, "translate.errTooLongTitle"), t(lang, "translate.errTooLongHint")),
+        Some(ErrorKind::Clipboard) => (t(lang, "translate.errCopyTitle"), t(lang, "translate.errCopyHint")),
+        None => ("", ""),
+    };
+
+    let picker_options: Vec<TranslateLangOption> = match state.picker {
+        Picker::Source => SOURCE_LANGS
+            .iter()
+            .map(|&l| TranslateLangOption {
+                code: l.code().into(),
+                label: l.label(lang).into(),
+                selected: l == state.source_lang,
+            })
+            .collect(),
+        Picker::Target => TARGET_LANGS
+            .iter()
+            .map(|&l| TranslateLangOption {
+                code: l.code().into(),
+                label: l.label(lang).into(),
+                selected: l == state.target_lang,
+            })
+            .collect(),
+        Picker::None => Vec::new(),
+    };
+
     TranslateView {
-        engine: state.engine.id().into(),
+        source_code: state.source_lang.code().into(),
+        source_label: state.source_lang.label(lang).into(),
+        target_code: state.target_lang.code().into(),
+        target_label: state.target_lang.label(lang).into(),
+        can_swap: state.can_swap(),
+        picker: state.picker.as_str().into(),
+        picker_options: ModelRc::new(VecModel::from(picker_options)),
         status: state.status.as_str().into(),
         status_label: t(lang, status_key).into(),
+        detected_label: detected_label.into(),
+        translated_text: state.translated_text.as_str().into(),
+        transliteration: state.transliteration.as_str().into(),
+        has_source: !state.source_text.trim().is_empty(),
+        has_result: !state.translated_text.is_empty(),
+        copied: state.copied,
         error_title: error_title.into(),
         error_hint: error_hint.into(),
-        loading_hint: tv(lang, "translate.loadingHint", &[("name", state.engine.display_name())]).into(),
-        l_google: t(lang, "translate.google").into(),
-        l_deepl: t(lang, "translate.deepl").into(),
-        l_reload: t(lang, "translate.reload").into(),
-        l_open_browser: t(lang, "translate.openBrowser").into(),
+        l_swap: t(lang, "translate.swap").into(),
+        l_translate: t(lang, "translate.action").into(),
+        l_copy: t(lang, "translate.copy").into(),
+        l_copied: t(lang, "translate.copied").into(),
+        l_clear: t(lang, "translate.clear").into(),
         l_retry: t(lang, "translate.retry").into(),
-    }
-}
-
-// ---------- Win32 & WebView2 mounting ----------
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(once(0)).collect()
-}
-
-unsafe extern "system" fn host_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if msg == WM_ERASEBKGND {
-        return LRESULT(1);
-    }
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-}
-
-fn register_host_class() {
-    REGISTER_CLASS.call_once(|| unsafe {
-        let wc = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            style: CS_HREDRAW | CS_VREDRAW,
-            lpfnWndProc: Some(host_wnd_proc),
-            hbrBackground: HBRUSH::default(),
-            lpszClassName: w!("KebyTranslateHost"),
-            ..Default::default()
-        };
-        let _ = RegisterClassExW(&wc);
-    });
-}
-
-/// Toggles `WS_EX_NOACTIVATE` without stealing foreground focus, so clicking inside WebView2 activates
-/// the island naturally for typing while hovering the tab does not steal focus from the user's app.
-pub fn set_activatable_passive(island: HWND, on: bool) {
-    unsafe {
-        let ex = GetWindowLongPtrW(island, GWL_EXSTYLE);
-        let bit = WS_EX_NOACTIVATE.0 as isize;
-        let want = if on { ex & !bit } else { ex | bit };
-        if want != ex {
-            SetWindowLongPtrW(island, GWL_EXSTYLE, want);
-        }
-    }
-}
-
-/// Returns the DPI scale factor of `hwnd` (1.0 at 96 DPI).
-pub fn dpi_scale(hwnd: HWND) -> f64 {
-    let dpi = unsafe { GetDpiForWindow(hwnd) };
-    if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 }
-}
-
-/// Creates the child HWND and kicks off asynchronous WebView2 environment/controller creation.
-/// Call on the UI thread without holding any `RefCell` borrow on `TranslateState`.
-pub fn mount(parent: HWND, rect: ChildRect, generation: u64) -> Result<WebViewHost, (ErrorKind, String)> {
-    let host = WebViewHost::create_child(parent, rect).map_err(|e| (ErrorKind::InitFailed, e))?;
-    let child_raw = host.child_hwnd().0 as isize;
-
-    let data_dir = user_data_dir();
-    if let Err(e) = std::fs::create_dir_all(&data_dir) {
-        log::warn!("translate user-data dir failed: {e}");
-    }
-    let wide_dir = wide(&data_dir.to_string_lossy());
-
-    let env_handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |res, env| {
-        if let Err(e) = res {
-            let code = e.code().0;
-            Island::with(|i| i.translate_init_failed(generation, classify_init_hresult(code), format!("0x{:08x}", code as u32)));
-            return Ok(());
-        }
-        let Some(env) = env else {
-            Island::with(|i| i.translate_init_failed(generation, ErrorKind::InitFailed, "null environment".into()));
-            return Ok(());
-        };
-        let mut still_current = false;
-        Island::with(|i| still_current = i.translate_is_current(generation));
-        let child_hwnd = HWND(child_raw as *mut c_void);
-        if !still_current || !unsafe { IsWindow(Some(child_hwnd)).as_bool() } {
-            return Ok(());
-        }
-        let ctrl_handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |res, ctrl| {
-            if let Err(e) = res {
-                let code = e.code().0;
-                Island::with(|i| i.translate_init_failed(generation, classify_init_hresult(code), format!("0x{:08x}", code as u32)));
-                return Ok(());
-            }
-            let Some(ctrl) = ctrl else {
-                Island::with(|i| i.translate_init_failed(generation, ErrorKind::InitFailed, "null controller".into()));
-                return Ok(());
-            };
-            Island::with(|i| i.translate_controller_ready(generation, ctrl));
-            Ok(())
-        }));
-        if let Err(e) = unsafe { env.CreateCoreWebView2Controller(child_hwnd, &ctrl_handler) } {
-            let code = e.code().0;
-            Island::with(|i| i.translate_init_failed(generation, classify_init_hresult(code), format!("0x{:08x}", code as u32)));
-        }
-        Ok(())
-    }));
-
-    if let Err(e) = unsafe {
-        CreateCoreWebView2EnvironmentWithOptions(
-            PCWSTR::null(),
-            PCWSTR(wide_dir.as_ptr()),
-            None,
-            &env_handler,
-        )
-    } {
-        let code = e.code().0;
-        return Err((classify_init_hresult(code), format!("0x{:08x}", code as u32)));
-    }
-
-    Ok(host)
-}
-
-/// Attaches a newly created `ICoreWebView2Controller` to `host`, wires events, navigates to `url`,
-/// and reveals the child HWND. Returns `Err` if setting up the controller failed.
-pub fn attach_controller(
-    host: &mut WebViewHost,
-    controller: ICoreWebView2Controller,
-    rect: ChildRect,
-    url: &str,
-    generation: u64,
-) -> Result<(), (ErrorKind, String)> {
-    unsafe {
-        let _ = controller.SetBounds(RECT { left: 0, top: 0, right: rect.width, bottom: rect.height });
-
-        let mut token = 0i64;
-        let got_focus = FocusChangedEventHandler::create(Box::new(move |_, _| {
-            Island::with(|i| i.translate_focus_changed(generation, true));
-            Ok(())
-        }));
-        let _ = controller.add_GotFocus(&got_focus, &mut token);
-
-        let lost_focus = FocusChangedEventHandler::create(Box::new(move |_, _| {
-            Island::with(|i| i.translate_focus_changed(generation, false));
-            Ok(())
-        }));
-        let _ = controller.add_LostFocus(&lost_focus, &mut token);
-
-        let webview = controller.CoreWebView2().map_err(|e| (ErrorKind::InitFailed, e.to_string()))?;
-        if let Ok(settings) = webview.Settings() {
-            let _ = settings.SetIsStatusBarEnabled(false);
-            let _ = settings.SetAreDevToolsEnabled(false);
-            let _ = settings.SetAreDefaultContextMenusEnabled(true);
-        }
-
-        let nav_start = NavigationStartingEventHandler::create(Box::new(move |_, _| {
-            Island::with(|i| i.translate_nav_starting(generation));
-            Ok(())
-        }));
-        let _ = webview.add_NavigationStarting(&nav_start, &mut token);
-
-        let nav_done = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
-            let (ok, err_code) = if let Some(a) = args {
-                let mut success = windows::core::BOOL(0);
-                let _ = a.IsSuccess(&mut success);
-                if success.as_bool() {
-                    (true, None)
-                } else {
-                    let mut status = webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS(0);
-                    let _ = a.WebErrorStatus(&mut status);
-                    (false, Some(status.0))
-                }
-            } else {
-                (false, None)
-            };
-            Island::with(|i| i.translate_nav_completed(generation, ok, err_code));
-            Ok(())
-        }));
-        let _ = webview.add_NavigationCompleted(&nav_done, &mut token);
-
-        // Redirect popups (target="_blank") to the user's browser instead of spawning extra WebView2 windows.
-        let new_win = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
-            if let Some(a) = args {
-                let _ = a.SetHandled(true);
-                let mut uri = PWSTR::null();
-                if a.Uri(&mut uri).is_ok() && !uri.is_null() {
-                    let s = webview2_com::take_pwstr(uri);
-                    let _ = open_external(&s);
-                }
-            }
-            Ok(())
-        }));
-        let _ = webview.add_NewWindowRequested(&new_win, &mut token);
-
-        let valid = validate_url(url).map_err(|e| (ErrorKind::InitFailed, e.to_string()))?;
-        webview.Navigate(&HSTRING::from(valid)).map_err(|e| (ErrorKind::InitFailed, e.to_string()))?;
-        let _ = controller.SetIsVisible(true);
-
-        host.visible = true;
-        if !host.child_hwnd.is_invalid() && IsWindow(Some(host.child_hwnd)).as_bool() {
-            let _ = SetWindowPos(
-                host.child_hwnd,
-                None,
-                rect.x,
-                rect.y,
-                rect.width,
-                rect.height,
-                SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            );
-        }
-        host.controller = Some(controller);
-        host.webview = Some(webview);
-    }
-    Ok(())
-}
-
-/// Safely closes and drops a stale controller that arrived after the tab closed.
-pub fn close_stale_controller(controller: ICoreWebView2Controller) {
-    unsafe {
-        let _ = controller.SetIsVisible(false);
-        let _ = controller.Close();
+        l_placeholder: t(lang, "translate.placeholder").into(),
+        l_empty_hint: t(lang, "translate.emptyHint").into(),
+        l_shortcut_hint: t(lang, "translate.shortcutHint").into(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::{window_size, FLOAT_TOP};
     use crate::settings::Language::{En, Id};
+    use slint::Model;
 
     #[test]
-    fn viewport_rect_scales_across_dpi_and_notch_vs_floating() {
-        let win_w = window_size().width; // 1130.0
-        let p1 = panel_size(1.0); // 620 x 416
-        assert_eq!(p1, Size { width: 620.0, height: 416.0 });
-
-        // Notch (top_gap = 0), 100% DPI:
-        // body_x = (1130 - 620) / 2 = 255; x = 255 + 16 = 271; y = 84; w = 588; h = 316.
-        let r_notch = viewport_rect(win_w, p1, 0.0, 1.0);
-        assert_eq!(r_notch, ChildRect { x: 271, y: 84, width: 588, height: 316 });
-
-        // Floating (top_gap = 8), 125% DPI:
-        // y_log = 92 -> 92 * 1.25 = 115; x_log = 271 -> 338.75 -> 339; w = 735; h = 395.
-        let r_float = viewport_rect(win_w, p1, FLOAT_TOP, 1.25);
-        assert_eq!(r_float, ChildRect { x: 339, y: 115, width: 735, height: 395 });
-
-        // 1.5x scale factor at 150% DPI:
-        let p15 = panel_size(1.5); // 930 x 624
-        let r_big = viewport_rect(win_w, p15, 0.0, 1.5);
-        // body_x = (1130 - 930) / 2 = 100; log_x = 116 -> 174; log_y = 84 -> 126;
-        // log_w = 898 -> 1347; log_h = 524 -> 786.
-        assert_eq!(r_big, ChildRect { x: 174, y: 126, width: 1347, height: 786 });
-
-        // Zero / NaN DPI falls back safely to 1.0.
-        assert_eq!(viewport_rect(win_w, p1, 0.0, 0.0), r_notch);
-        assert_eq!(viewport_rect(win_w, p1, 0.0, f64::NAN), r_notch);
+    fn parses_multi_segment_google_response_with_detected_lang_and_transliteration() {
+        let json = br#"[
+            [
+                ["Halo dunia.\n", "Hello world.\n", null, null, 10],
+                ["Apa kabar?", "How are you?", null, null, 10],
+                [null, null, "Konnichiwa sekai", "Hello world"]
+            ],
+            null,
+            "en"
+        ]"#;
+        let tr = parse_response(json).unwrap();
+        assert_eq!(tr.text, "Halo dunia.\nApa kabar?");
+        assert_eq!(tr.detected_lang.as_deref(), Some("en"));
+        assert_eq!(tr.transliteration.as_deref(), Some("Konnichiwa sekai"));
     }
 
     #[test]
-    fn engine_switching_and_url_validation() {
-        assert_eq!(Engine::parse("google"), Some(Engine::Google));
-        assert_eq!(Engine::parse("DeepL"), Some(Engine::DeepL));
-        assert_eq!(Engine::parse("unknown"), None);
-        assert!(validate_url(Engine::Google.url()).is_ok());
-        assert!(validate_url(Engine::DeepL.url()).is_ok());
-        assert!(validate_url("http://localhost:8080/").is_ok());
-        assert!(validate_url("javascript:alert(1)").is_err());
-        assert!(validate_url("file:///C:/Windows/win.ini").is_err());
-        assert!(validate_url("https://example.com/a b").is_err());
-        assert!(validate_url("https://").is_err());
-        assert!(validate_url("").is_err());
-
-        let mut st = TranslateState::default();
-        assert_eq!(st.engine, Engine::Google);
-        assert!(!st.set_engine(Engine::Google));
-        assert!(st.set_engine(Engine::DeepL));
-        assert_eq!(st.current_url(), "https://www.deepl.com/translator");
+    fn parses_source_transliteration_when_target_transliteration_missing() {
+        let json = br#"[
+            [
+                ["Good morning", "\u304a\u306f\u3088\u3046", null, null, 10],
+                [null, null, null, "Ohayou"]
+            ],
+            null,
+            "ja"
+        ]"#;
+        let tr = parse_response(json).unwrap();
+        assert_eq!(tr.text, "Good morning");
+        assert_eq!(tr.detected_lang.as_deref(), Some("ja"));
+        assert_eq!(tr.transliteration.as_deref(), Some("Ohayou"));
     }
 
     #[test]
-    fn ephemeral_lifecycle_mounts_resizes_and_destroys_cleanly() {
-        let mut st = TranslateState::default();
-        let r1 = ChildRect { x: 271, y: 84, width: 588, height: 316 };
-        let r2 = ChildRect { x: 339, y: 115, width: 735, height: 395 };
+    fn rejects_malformed_json_and_empty_segments() {
+        assert_eq!(parse_response(b""), Err(ErrorKind::Parse));
+        assert_eq!(parse_response(b"{not-json"), Err(ErrorKind::Parse));
+        assert_eq!(parse_response(b"{}"), Err(ErrorKind::Parse));
+        assert_eq!(parse_response(b"[[]]"), Err(ErrorKind::Parse));
+        assert_eq!(parse_response(br#"[[[null, null, "rm", null]], null, "en"]"#), Err(ErrorKind::Parse));
+    }
 
-        // Idle at startup: zero WebView2 work when inactive.
+    #[test]
+    fn builds_escaped_query_url_for_punctuation_unicode_and_emoji() {
+        let path = build_path_and_query(LangCode::Auto, LangCode::Id, "A & B? Apa kabar こんにちは 👋");
+        assert!(path.starts_with("/translate_a/single?client=gtx&sl=auto&tl=id&dt=t&dt=rm&q="));
+        assert!(path.contains("A%20%26%20B%3F"));
+        // UTF-8 percent-encoded Japanese and emoji.
+        assert!(path.contains("%E3%81%93%E3%82%93%E3%81%AB%E3%81%A1%E3%81%AF"));
+        assert!(path.contains("%F0%9F%91%8B"));
+    }
+
+    #[test]
+    fn swap_is_noop_for_auto_and_swaps_languages_and_text_otherwise() {
+        let mut st = TranslateState::default();
+        assert_eq!(st.source_lang, LangCode::Auto);
+        assert_eq!(st.target_lang, LangCode::Id);
+        assert!(!st.can_swap());
+        assert!(!st.swap_languages());
+        assert_eq!((st.source_lang, st.target_lang), (LangCode::Auto, LangCode::Id));
+
+        assert!(st.set_source_lang(LangCode::En));
+        st.source_text = "Hello".into();
+        st.translated_text = "Halo".into();
+        st.transliteration = "ha-lo".into();
+        assert!(st.can_swap());
+        assert!(st.swap_languages());
+        assert_eq!((st.source_lang, st.target_lang), (LangCode::Id, LangCode::En));
+        assert_eq!(st.source_text, "Halo");
+        assert!(st.translated_text.is_empty());
+        assert!(st.transliteration.is_empty());
+    }
+
+    #[test]
+    fn generation_guard_drops_stale_async_results_and_handles_empty_input() {
+        let mut st = TranslateState::default();
+        assert_eq!(st.begin_translate(), None);
         assert_eq!(st.status, Status::Idle);
-        assert_eq!(st.plan_sync(false, r1), SyncAction::None);
 
-        // Opening Translate tab in Expanded mode mounts with generation 1.
-        assert_eq!(st.plan_sync(true, r1), SyncAction::Mount { generation: 1, rect: r1 });
+        st.set_source_text("First".into());
+        let req1 = st.begin_translate().unwrap();
         assert_eq!(st.status, Status::Loading);
-        assert!(st.mounted);
 
-        // Same rect while active is a no-op.
-        assert_eq!(st.plan_sync(true, r1), SyncAction::None);
+        // User edits text and starts a second request before req1 returns.
+        st.set_source_text("Second".into());
+        let req2 = st.begin_translate().unwrap();
+        assert!(req2.generation > req1.generation);
 
-        // DPI / floating change triggers Resize without remounting.
-        assert_eq!(st.plan_sync(true, r2), SyncAction::Resize { rect: r2 });
-        assert_eq!(st.generation, 1);
+        // Stale reply for req1 must be rejected.
+        assert!(!st.apply_result(
+            req1.generation,
+            Ok(Translation { text: "Pertama".into(), detected_lang: Some("en".into()), transliteration: None }),
+        ));
+        assert_eq!(st.status, Status::Loading);
+        assert!(st.translated_text.is_empty());
 
-        // Collapsing island or switching away from TAB_TRANSLATE destroys immediately and bumps generation.
-        assert_eq!(st.plan_sync(false, r2), SyncAction::Destroy);
-        assert_eq!(st.status, Status::Idle);
-        assert!(!st.mounted);
-        assert!(!st.focused);
-        assert_eq!(st.generation, 2);
-
-        // Repeated inactive sync is a no-op.
-        assert_eq!(st.plan_sync(false, r2), SyncAction::None);
-
-        // Re-opening mounts fresh with generation 3.
-        assert_eq!(st.plan_sync(true, r1), SyncAction::Mount { generation: 3, rect: r1 });
-    }
-
-    #[test]
-    fn generation_guard_ignores_stale_async_callbacks() {
-        let mut st = TranslateState::default();
-        let rect = ChildRect { x: 271, y: 84, width: 588, height: 316 };
-        let SyncAction::Mount { generation: gen1, .. } = st.plan_sync(true, rect) else {
-            panic!("expected Mount");
-        };
-
-        // Tab closes before WebView2 finishes initializing.
-        assert_eq!(st.plan_sync(false, rect), SyncAction::Destroy);
-
-        // Stale callbacks from gen1 must all be rejected.
-        assert!(!st.on_controller_ready(gen1));
-        assert!(!st.on_navigation_completed(gen1, true, None));
-        assert!(!st.on_init_failed(gen1, ErrorKind::RuntimeMissing, "missing".into()));
-        assert!(!st.on_focus_changed(gen1, true));
-        assert_eq!(st.status, Status::Idle);
-        assert!(!st.is_focused());
-
-        // Re-open with gen3: gen1 is still stale, gen3 is accepted.
-        let SyncAction::Mount { generation: gen3, .. } = st.plan_sync(true, rect) else {
-            panic!("expected Mount");
-        };
-        assert!(!st.on_controller_ready(gen1));
-        assert!(st.on_controller_ready(gen3));
-        assert!(st.on_focus_changed(gen3, true));
-        assert!(st.is_focused());
-        assert!(st.on_navigation_completed(gen3, true, None));
+        // Current reply for req2 is accepted.
+        assert!(st.apply_result(
+            req2.generation,
+            Ok(Translation { text: "Kedua".into(), detected_lang: Some("en".into()), transliteration: None }),
+        ));
         assert_eq!(st.status, Status::Ready);
-        assert!(st.on_navigation_starting(gen3));
-        assert_eq!(st.status, Status::Loading);
-        assert!(st.on_navigation_completed(gen3, false, Some(15)));
-        assert_eq!(st.status, Status::Error);
-        assert_eq!(st.error, Some(ErrorKind::NavigationFailed));
+        assert_eq!(st.translated_text, "Kedua");
+
+        // Clearing text invalidates further replies and resets state.
+        st.clear();
+        assert_eq!(st.status, Status::Idle);
+        assert!(st.source_text.is_empty());
+        assert!(st.translated_text.is_empty());
+        assert!(!st.apply_result(req2.generation, Err(ErrorKind::Offline)));
     }
 
     #[test]
-    fn classifies_missing_runtime_and_formats_en_id_views() {
-        assert_eq!(classify_init_hresult(HRESULT_FILE_NOT_FOUND), ErrorKind::RuntimeMissing);
-        assert_eq!(classify_init_hresult(-1), ErrorKind::InitFailed);
+    fn rejects_overlong_input_cleanly() {
+        let mut st = TranslateState::default();
+        st.set_source_text("a".repeat(7_000));
+        assert_eq!(st.begin_translate(), None);
+        assert_eq!(st.status, Status::Error);
+        assert_eq!(st.error, Some(ErrorKind::TooLong));
+    }
 
+    #[test]
+    fn bilingual_view_formats_status_detected_language_pickers_and_errors() {
         assert_eq!(rail_tab(En).label.as_str(), "Translate");
         assert_eq!(rail_tab(Id).label.as_str(), "Terjemah");
-        assert_eq!(rail_tab(Id).id, TAB_TRANSLATE);
-        assert!(user_data_dir().ends_with("webview2-translate"));
+        assert_eq!(rail_tab(En).id, TAB_TRANSLATE);
 
         let mut st = TranslateState::default();
-        let rect = ChildRect { x: 271, y: 84, width: 588, height: 316 };
-        let SyncAction::Mount { generation, .. } = st.plan_sync(true, rect) else {
-            panic!("expected Mount");
-        };
+        st.set_source_text("Hello".into());
+        let req = st.begin_translate().unwrap();
+        st.apply_result(
+            req.generation,
+            Ok(Translation {
+                text: "Halo".into(),
+                detected_lang: Some("en".into()),
+                transliteration: None,
+            }),
+        );
 
-        let loading_en = view(En, &st);
-        assert_eq!(loading_en.status, "loading");
-        assert_eq!(loading_en.status_label, "Loading…");
-        assert!(loading_en.loading_hint.contains("Google Translate"));
+        let v_en = view(En, &st);
+        let v_id = view(Id, &st);
+        assert_eq!(v_en.source_label.as_str(), "Auto");
+        assert_eq!(v_id.source_label.as_str(), "Otomatis");
+        assert_eq!(v_en.detected_label.as_str(), "Detected: English");
+        assert_eq!(v_id.detected_label.as_str(), "Terdeteksi: Inggris");
+        assert_eq!(v_en.translated_text.as_str(), "Halo");
+        assert!(v_en.has_result && v_en.has_source && !v_en.can_swap);
 
-        st.set_engine(Engine::DeepL);
-        let loading_id = view(Id, &st);
-        assert_eq!(loading_id.engine, "deepl");
-        assert!(loading_id.loading_hint.contains("DeepL"));
+        // Source picker exposes all 10 languages including Auto; target picker excludes Auto (9).
+        st.toggle_picker(Picker::Source);
+        assert_eq!(view(En, &st).picker_options.row_count(), 10);
+        st.toggle_picker(Picker::Target);
+        assert_eq!(view(En, &st).picker_options.row_count(), 9);
 
-        st.on_init_failed(generation, ErrorKind::RuntimeMissing, "0x80070002".into());
+        // Error view is localized in both EN and ID.
+        st.status = Status::Error;
+        st.error = Some(ErrorKind::Offline);
         let err_en = view(En, &st);
-        assert_eq!(err_en.status, "error");
-        assert!(err_en.error_title.contains("WebView2 Runtime"));
         let err_id = view(Id, &st);
-        assert!(err_id.error_title.contains("WebView2 Runtime"));
-        assert!(err_id.error_hint.contains("browser"));
-
-        st.on_init_failed(generation, ErrorKind::InitFailed, "0x80004005".into());
-        assert!(view(En, &st).error_hint.contains("0x80004005"));
-
-        st.on_navigation_completed(generation, false, Some(5));
-        assert!(view(Id, &st).error_hint.contains("code 5"));
-
-        st.on_navigation_completed(generation, true, None);
-        let ready = view(Id, &st);
-        assert_eq!(ready.status, "ready");
-        assert_eq!(ready.status_label, "Siap");
-        assert!(ready.error_title.is_empty());
+        assert_eq!(err_en.error_title.as_str(), "No internet connection");
+        assert_eq!(err_id.error_title.as_str(), "Nggak ada koneksi internet");
+        assert!(!err_en.error_hint.is_empty() && !err_id.error_hint.is_empty());
     }
 }

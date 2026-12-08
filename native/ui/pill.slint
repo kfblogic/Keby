@@ -294,6 +294,7 @@ export component PillView inherits Rectangle {
     in property <DropView> drop-view;
     in property <ConvertView> convert;
     in property <TranslateView> translate;
+    in-out property <string> translate-input;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -359,9 +360,15 @@ export component PillView inherits Rectangle {
     callback convert-remove(int);
     callback convert-reveal(int);
     callback convert-drag(int);
-    callback translate-pick-engine(string);
-    callback translate-reload();
-    callback translate-open-browser();
+    callback translate-source-edited(string);
+    callback translate-pick-source(string);
+    callback translate-pick-target(string);
+    callback translate-toggle-picker(string);
+    callback translate-swap();
+    callback translate-now();
+    callback translate-copy();
+    callback translate-clear();
+    callback translate-focus-changed(bool);
 
     public function focus-clip-quick() {
         clip-panel.focus-quick();
@@ -870,9 +877,16 @@ export component PillView inherits Rectangle {
                 ink: root.pill.ink;
                 light: root.pill.light;
                 mascot: root.pill.mascot;
-                pick-engine(e) => { root.translate-pick-engine(e); }
-                reload => { root.translate-reload(); }
-                open-browser => { root.translate-open-browser(); }
+                source-text <=> root.translate-input;
+                source-edited(s) => { root.translate-source-edited(s); }
+                pick-source(c) => { root.translate-pick-source(c); }
+                pick-target(c) => { root.translate-pick-target(c); }
+                toggle-picker(w) => { root.translate-toggle-picker(w); }
+                swap-languages => { root.translate-swap(); }
+                translate-now => { root.translate-now(); }
+                copy-result => { root.translate-copy(); }
+                clear-all => { root.translate-clear(); }
+                focus-changed(f) => { root.translate-focus-changed(f); }
             }
             // Keby in the corner while a song plays; otherwise at the end of the rail.
             if root.keby-home: Lamp {

@@ -36,7 +36,7 @@ use crate::{
     shell,
     strings::t,
     tasks::{self, CalendarState, Phase, TasksMsg, TimerEngine, BREAK_MIN, FOCUS_MIN, TAB_CALENDAR, TAB_TIMER, TOAST_MS},
-    translate::{self, SyncAction as TranslateSync, TranslateState, TAB_TRANSLATE},
+    translate::{self, TranslateState, TAB_TRANSLATE},
     tray,
     updater::{self, UpdaterMsg, UpdaterState},
     volume::{self, Volume},
@@ -222,6 +222,8 @@ pub struct Island {
     notify_pill_timer: Timer,
     peek_timer: Timer,
     copy_flash_timer: Timer,
+    translate_debounce_timer: Timer,
+    translate_copy_timer: Timer,
     sleep_timer: Timer,
     clock_timer: Timer,
     progress_timer: Timer,
@@ -278,6 +280,8 @@ impl Island {
             notify_pill_timer: Timer::default(),
             peek_timer: Timer::default(),
             copy_flash_timer: Timer::default(),
+            translate_debounce_timer: Timer::default(),
+            translate_copy_timer: Timer::default(),
             sleep_timer: Timer::default(),
             clock_timer: Timer::default(),
             progress_timer: Timer::default(),
@@ -356,9 +360,15 @@ impl Island {
         ui.on_convert_remove(|id| Island::with(|i| i.convert_remove(id)));
         ui.on_convert_reveal(|id| Island::with(|i| i.convert_reveal(id)));
         ui.on_convert_drag(|id| Island::with(|i| i.convert_drag(id)));
-        ui.on_translate_pick_engine(|e| Island::with(|i| i.translate_pick_engine(&e)));
-        ui.on_translate_reload(|| Island::with(|i| i.translate_reload()));
-        ui.on_translate_open_browser(|| Island::with(|i| i.translate_open_browser()));
+        ui.on_translate_source_edited(|t| Island::with(|i| i.translate_source_edited(t.to_string())));
+        ui.on_translate_pick_source(|c| Island::with(|i| i.translate_pick_source(&c)));
+        ui.on_translate_pick_target(|c| Island::with(|i| i.translate_pick_target(&c)));
+        ui.on_translate_toggle_picker(|w| Island::with(|i| i.translate_toggle_picker(&w)));
+        ui.on_translate_swap(|| Island::with(|i| i.translate_swap()));
+        ui.on_translate_now(|| Island::with(|i| i.translate_now()));
+        ui.on_translate_copy(|| Island::with(|i| i.translate_copy()));
+        ui.on_translate_clear(|| Island::with(|i| i.translate_clear()));
+        ui.on_translate_focus_changed(|f| Island::with(|i| i.translate_focus_changed(f)));
         island.refresh_clipboard_list();
         island.refresh_shelf();
         island.tick_clock();
@@ -451,10 +461,16 @@ impl Island {
                     q
                 };
                 let was_search = self.clip_search_focused.replace(false);
+                let was_tr_focus = self.translate.borrow().is_focused();
+                {
+                    let mut tr = self.translate.borrow_mut();
+                    tr.set_focused(false);
+                    tr.close_picker();
+                }
                 if let Some(hwnd) = self.ui.upgrade().and_then(|u| win::hwnd_of(u.window())) {
                     if was_quick {
                         clipboard::quick_cancel(hwnd);
-                    } else if was_search {
+                    } else if was_search || was_tr_focus {
                         clipboard::set_activatable(hwnd, false);
                     }
                 }
@@ -632,7 +648,6 @@ impl Island {
     }
 
     fn apply(&self) {
-        self.sync_translate();
         let stage = self.stage_with(self.mode.get(), self.hovered.get());
         let (playing, asleep, hud_active, toast_active, weather_err, weather_load, clip_reading, claude_working, convert_busy, tr_err, tr_load) = {
             let s = self.settings.borrow();
@@ -942,172 +957,126 @@ impl Island {
         convert::settings_view(&self.settings.borrow(), &self.convert.borrow())
     }
 
-    fn translate_rect(&self) -> Option<(windows::Win32::Foundation::HWND, translate::ChildRect)> {
-        let ui = self.ui.upgrade()?;
-        let hwnd = win::hwnd_of(ui.window())?;
-        let k = self.k();
-        let panel = translate::panel_size(k);
-        let top = top_gap(&self.settings.borrow());
-        let dpi = translate::dpi_scale(hwnd);
-        Some((hwnd, translate::viewport_rect(window_size().width, panel, top, dpi)))
-    }
-
-    fn sync_translate(&self) {
-        let active = self.mode.get() == IslandMode::Expanded && self.tab.get() == TAB_TRANSLATE;
-        let rect_info = self.translate_rect();
-        let rect = rect_info.map(|(_, r)| r).unwrap_or(translate::ChildRect { x: 0, y: 0, width: 1, height: 1 });
-        let action = self.translate.borrow_mut().plan_sync(active, rect);
-        match action {
-            TranslateSync::None => {}
-            TranslateSync::Mount { generation, rect } => {
-                let Some((hwnd, _)) = rect_info else { return };
-                translate::set_activatable_passive(hwnd, true);
-                match translate::mount(hwnd, rect, generation) {
-                    Ok(host) => self.translate.borrow_mut().set_host(host),
-                    Err((kind, detail)) => {
-                        translate::set_activatable_passive(hwnd, false);
-                        self.translate.borrow_mut().on_init_failed(generation, kind, detail);
-                    }
-                }
-            }
-            TranslateSync::Resize { rect } => {
-                if let Some(host) = self.translate.borrow().host() {
-                    host.resize(rect);
-                }
-            }
-            TranslateSync::Destroy => {
-                if let Some(mut host) = self.translate.borrow_mut().take_host() {
-                    host.destroy();
-                }
-                if !self.clipboard.borrow().quick && !self.clip_search_focused.get() {
-                    if let Some(hwnd) = self.ui.upgrade().and_then(|u| win::hwnd_of(u.window())) {
-                        translate::set_activatable_passive(hwnd, false);
-                    }
-                }
-            }
+    fn translate_source_edited(&self, text: String) {
+        let ready = self.translate.borrow_mut().set_source_text(text);
+        self.apply();
+        if ready {
+            self.translate_debounce_timer.start(
+                TimerMode::SingleShot,
+                Duration::from_millis(translate::DEBOUNCE_MS),
+                || Island::with(|i| i.translate_now()),
+            );
+        } else {
+            self.translate_debounce_timer.stop();
         }
     }
 
-    pub fn translate_is_current(&self, generation: u64) -> bool {
-        self.translate.borrow().is_current(generation)
+    fn translate_pick_source(&self, code: &str) {
+        let Some(lang) = translate::LangCode::parse(code) else { return };
+        let changed = self.translate.borrow_mut().set_source_lang(lang);
+        if changed && !self.translate.borrow().source_text.trim().is_empty() {
+            self.translate_now();
+        } else {
+            self.apply();
+        }
     }
 
-    pub fn translate_controller_ready(
-        &self,
-        generation: u64,
-        ctrl: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
-    ) {
-        if !self.translate.borrow_mut().on_controller_ready(generation) {
-            translate::close_stale_controller(ctrl);
+    fn translate_pick_target(&self, code: &str) {
+        let Some(lang) = translate::LangCode::parse(code) else { return };
+        let changed = self.translate.borrow_mut().set_target_lang(lang);
+        if changed && !self.translate.borrow().source_text.trim().is_empty() {
+            self.translate_now();
+        } else {
+            self.apply();
+        }
+    }
+
+    fn translate_toggle_picker(&self, which: &str) {
+        self.translate.borrow_mut().toggle_picker(translate::Picker::parse(which));
+        self.apply();
+    }
+
+    fn translate_swap(&self) {
+        self.translate_debounce_timer.stop();
+        let swapped = self.translate.borrow_mut().swap_languages();
+        if !swapped {
             return;
         }
-        let rect = self.translate_rect().map(|(_, r)| r).unwrap_or(translate::ChildRect { x: 0, y: 0, width: 1, height: 1 });
-        let url = self.translate.borrow().current_url();
-        let mut host = self.translate.borrow_mut().take_host();
-        let Some(h) = host.as_mut() else {
-            translate::close_stale_controller(ctrl);
-            return;
-        };
-        let res = translate::attach_controller(h, ctrl, rect, url, generation);
-        {
-            let mut tr = self.translate.borrow_mut();
-            if tr.is_current(generation) {
-                if let Some(h) = host.take() {
-                    tr.set_host(h);
-                }
-                if let Err((kind, detail)) = res {
-                    tr.on_init_failed(generation, kind, detail);
-                }
+        let next_src = self.translate.borrow().source_text.clone();
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_translate_input(next_src.as_str().into());
+        }
+        if !next_src.trim().is_empty() {
+            self.translate_now();
+        } else {
+            self.apply();
+        }
+    }
+
+    fn translate_now(&self) {
+        self.translate_debounce_timer.stop();
+        let req = self.translate.borrow_mut().begin_translate();
+        self.apply();
+        if let Some(r) = req {
+            translate::translate_async(r);
+        }
+    }
+
+    pub fn translate_loaded(&self, generation: u64, res: Result<translate::Translation, translate::ErrorKind>) {
+        if self.translate.borrow_mut().apply_result(generation, res) {
+            self.apply();
+        }
+    }
+
+    fn translate_copy(&self) {
+        let lang = self.settings.borrow().language;
+        let text = self.translate.borrow().translated_text.clone();
+        match translate::copy_to_clipboard(&text, lang) {
+            Ok(()) => {
+                self.translate.borrow_mut().copied = true;
+                self.apply();
+                self.translate_copy_timer.start(
+                    TimerMode::SingleShot,
+                    Duration::from_millis(translate::COPY_FLASH_MS),
+                    || {
+                        Island::with(|i| {
+                            i.translate.borrow_mut().copied = false;
+                            i.apply();
+                        });
+                    },
+                );
+            }
+            Err(kind) => {
+                let mut tr = self.translate.borrow_mut();
+                tr.status = translate::Status::Error;
+                tr.error = Some(kind);
+                self.apply();
             }
         }
-        if let Some(mut leftover) = host {
-            leftover.destroy();
+    }
+
+    fn translate_clear(&self) {
+        self.translate_debounce_timer.stop();
+        self.translate_copy_timer.stop();
+        self.translate.borrow_mut().clear();
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_translate_input("".into());
         }
         self.apply();
     }
 
-    pub fn translate_nav_starting(&self, generation: u64) {
-        if self.translate.borrow_mut().on_navigation_starting(generation) {
-            self.apply();
-        }
-    }
-
-    pub fn translate_nav_completed(&self, generation: u64, success: bool, err_code: Option<i32>) {
-        if self.translate.borrow_mut().on_navigation_completed(generation, success, err_code) {
-            self.apply();
-        }
-    }
-
-    pub fn translate_init_failed(&self, generation: u64, kind: translate::ErrorKind, detail: String) {
-        if self.translate.borrow_mut().on_init_failed(generation, kind, detail) {
-            self.apply();
-        }
-    }
-
-    pub fn translate_focus_changed(&self, generation: u64, focused: bool) {
-        if !self.translate.borrow_mut().on_focus_changed(generation, focused) {
-            return;
+    fn translate_focus_changed(&self, focused: bool) {
+        self.translate.borrow_mut().set_focused(focused);
+        if let Some(hwnd) = self.ui.upgrade().and_then(|u| win::hwnd_of(u.window())) {
+            if focused {
+                clipboard::set_activatable(hwnd, true);
+            } else if !self.clipboard.borrow().quick && !self.clip_search_focused.get() {
+                clipboard::set_activatable(hwnd, false);
+            }
         }
         if !focused && !self.hovered.get() && !self.peeking.get() && self.mode.get() == IslandMode::Expanded {
             self.go(IslandMode::Compact);
         }
-    }
-
-    fn translate_pick_engine(&self, id: &str) {
-        let Some(engine) = translate::Engine::parse(id) else { return };
-        let need_reload = {
-            let mut tr = self.translate.borrow_mut();
-            if !tr.set_engine(engine) {
-                return;
-            }
-            let url = tr.current_url();
-            if let Some(host) = tr.host() {
-                let _ = host.navigate(url);
-            }
-            tr.status == translate::Status::Error
-        };
-        if need_reload {
-            self.translate_reload();
-        } else {
-            self.apply();
-        }
-    }
-
-    fn translate_reload(&self) {
-        let need_remount = {
-            let tr = self.translate.borrow();
-            tr.status == translate::Status::Error || !tr.host().is_some_and(|h| h.has_controller())
-        };
-        if need_remount {
-            if let Some((hwnd, rect)) = self.translate_rect() {
-                if let Some(mut old) = self.translate.borrow_mut().take_host() {
-                    old.destroy();
-                }
-                let generation = self.translate.borrow_mut().force_remount(rect);
-                translate::set_activatable_passive(hwnd, true);
-                match translate::mount(hwnd, rect, generation) {
-                    Ok(host) => self.translate.borrow_mut().set_host(host),
-                    Err((kind, detail)) => {
-                        translate::set_activatable_passive(hwnd, false);
-                        self.translate.borrow_mut().on_init_failed(generation, kind, detail);
-                    }
-                }
-            }
-        } else {
-            let mut tr = self.translate.borrow_mut();
-            tr.status = translate::Status::Loading;
-            tr.error = None;
-            tr.error_detail.clear();
-            if let Some(host) = tr.host() {
-                let _ = host.reload();
-            }
-        }
-        self.apply();
-    }
-
-    fn translate_open_browser(&self) {
-        let url = self.translate.borrow().current_url();
-        let _ = translate::open_external(url);
     }
 
     /// Start asking Windows what is playing.
@@ -1800,6 +1769,18 @@ impl Island {
     pub fn pick_tab(&self, id: i32) {
         self.tab.set(id);
         self.notify.borrow_mut().unfocus();
+        if id != TAB_TRANSLATE && self.translate.borrow().is_focused() {
+            {
+                let mut tr = self.translate.borrow_mut();
+                tr.set_focused(false);
+                tr.close_picker();
+            }
+            if !self.clipboard.borrow().quick && !self.clip_search_focused.get() {
+                if let Some(hwnd) = self.ui.upgrade().and_then(|u| win::hwnd_of(u.window())) {
+                    clipboard::set_activatable(hwnd, false);
+                }
+            }
+        }
         self.apply();
     }
 

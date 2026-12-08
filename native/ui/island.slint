@@ -36,6 +36,7 @@ export component IslandWindow inherits Window {
     in property <DropView> drop-view;
     in property <ConvertView> convert;
     in property <TranslateView> translate;
+    in-out property <string> translate-input;
     in property <[RailTab]> tabs;
     in property <int> tab: 0;
     in property <string> settings-label;
@@ -101,9 +102,15 @@ export component IslandWindow inherits Window {
     callback convert-remove(int);
     callback convert-reveal(int);
     callback convert-drag(int);
-    callback translate-pick-engine(string);
-    callback translate-reload();
-    callback translate-open-browser();
+    callback translate-source-edited(string);
+    callback translate-pick-source(string);
+    callback translate-pick-target(string);
+    callback translate-toggle-picker(string);
+    callback translate-swap();
+    callback translate-now();
+    callback translate-copy();
+    callback translate-clear();
+    callback translate-focus-changed(bool);
 
     public function focus-clip-quick() {
         pill-view.focus-clip-quick();
@@ -142,6 +149,7 @@ export component IslandWindow inherits Window {
         drop-view: root.drop-view;
         convert: root.convert;
         translate: root.translate;
+        translate-input <=> root.translate-input;
         tabs: root.tabs;
         tab: root.tab;
         settings-label: root.settings-label;
@@ -207,8 +215,14 @@ export component IslandWindow inherits Window {
         convert-remove(id) => { root.convert-remove(id); }
         convert-reveal(id) => { root.convert-reveal(id); }
         convert-drag(id) => { root.convert-drag(id); }
-        translate-pick-engine(e) => { root.translate-pick-engine(e); }
-        translate-reload => { root.translate-reload(); }
-        translate-open-browser => { root.translate-open-browser(); }
+        translate-source-edited(t) => { root.translate-source-edited(t); }
+        translate-pick-source(c) => { root.translate-pick-source(c); }
+        translate-pick-target(c) => { root.translate-pick-target(c); }
+        translate-toggle-picker(w) => { root.translate-toggle-picker(w); }
+        translate-swap => { root.translate-swap(); }
+        translate-now => { root.translate-now(); }
+        translate-copy => { root.translate-copy(); }
+        translate-clear => { root.translate-clear(); }
+        translate-focus-changed(f) => { root.translate-focus-changed(f); }
     }
 }
