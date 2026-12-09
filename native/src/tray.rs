@@ -67,6 +67,7 @@ pub fn install(lang: Language) -> Result<(), Box<dyn std::error::Error>> {
             "autostart" => toggle_autostart(),
             // Normal exit path: the event loop returns and `main` drops the tray icon.
             "quit" => {
+                log::info!("quit requested from tray");
                 let _ = slint::quit_event_loop();
             }
             _ => {}

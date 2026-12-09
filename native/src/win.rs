@@ -22,8 +22,9 @@ use windows::Win32::{
             SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
             GWLP_WNDPROC, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW,
             SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER,
-            SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNA, WINDOWPOS, WM_WINDOWPOSCHANGING, WNDPROC,
-            WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+            SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNA, WINDOWPOS, WM_CLOSE, WM_DESTROY,
+            WM_WINDOWPOSCHANGING, WNDPROC, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
         },
     },
 };
@@ -50,12 +51,24 @@ fn should_force_topmost(locked: bool, flags: u32) -> bool {
     locked && (flags & (SWP_NOZORDER.0 | SWP_HIDEWINDOW.0)) == 0
 }
 
+/// The island only quits from the tray menu or updater; ignore external `WM_CLOSE` messages.
+fn should_block_close(locked: bool, msg: u32) -> bool {
+    locked && msg == WM_CLOSE
+}
+
 unsafe extern "system" fn anchor_wnd_proc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if should_block_close(ANCHOR_LOCKED.load(Ordering::Acquire), msg) {
+        log::warn!("island window received WM_CLOSE; ignoring");
+        return LRESULT(0);
+    }
+    if msg == WM_DESTROY {
+        log::info!("island window received WM_DESTROY");
+    }
     let orig = ORIG_WNDPROC.load(Ordering::Acquire);
     let res = if orig != 0 {
         let proc: WNDPROC = unsafe { std::mem::transmute(orig) };
@@ -299,5 +312,13 @@ mod tests {
         assert!(!should_force_topmost(true, SWP_NOZORDER.0));
         assert!(!should_force_topmost(true, SWP_HIDEWINDOW.0));
         assert!(!should_force_topmost(false, 0));
+    }
+
+    #[test]
+    fn block_close_only_blocks_wm_close_when_locked() {
+        assert!(should_block_close(true, WM_CLOSE));
+        assert!(!should_block_close(false, WM_CLOSE));
+        assert!(!should_block_close(true, WM_DESTROY));
+        assert!(!should_block_close(true, WM_WINDOWPOSCHANGING));
     }
 }

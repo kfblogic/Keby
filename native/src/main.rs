@@ -47,6 +47,14 @@ slint::include_modules!();
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     logger::init();
+    if let Err(e) = run() {
+        log::error!("Keby Island exited with error: {e}");
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     convert::clear_pending();
     // A second launch tells the running one to come forward, then exits.
     if !instance::first(tray::activate) {
@@ -66,6 +74,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings = db.as_deref().map(settings::load).unwrap_or_default();
 
     let ui = IslandWindow::new()?;
+    ui.window().on_close_requested(|| {
+        log::warn!("island window close requested; keeping shown");
+        slint::CloseRequestResponse::KeepWindowShown
+    });
     let win = layout::window_size();
     ui.set_win_width(win.width as f32);
     ui.set_win_height(win.height as f32);
@@ -95,7 +107,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     log::info!("Keby Island (native) started");
 
     ui.show()?;
-    slint::run_event_loop()?;
+    slint::run_event_loop_until_quit()?;
+    log::info!("Keby Island event loop exited");
     // A change made in the last 0.3 s before quitting is still kept.
     settings_window::flush();
     tray::remove();
